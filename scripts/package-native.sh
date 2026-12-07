@@ -3,10 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 typst=0
+size_profile=0
 for arg in "$@"; do
   case "$arg" in
     --typst) typst=1 ;;
-    *) echo "usage: $0 [--typst]" >&2; exit 2 ;;
+    --size) size_profile=1 ;;
+    *) echo "usage: $0 [--typst] [--size]" >&2; exit 2 ;;
   esac
 done
 
@@ -17,11 +19,18 @@ if [ "$typst" = 1 ]; then
   suffix="-typst"
 fi
 
-cargo build --release "${features[@]}"
+if [ "$size_profile" = 1 ]; then
+  cargo build --profile release-size "${features[@]}"
+  source_dir="target/release-size"
+  suffix="${suffix}-size"
+else
+  cargo build --release "${features[@]}"
+  source_dir="target/release"
+fi
 
 mkdir -p dist
 name="erroshavelimitstoo${suffix}-linux-x86_64"
-cp target/release/erroshavelimitstoo "dist/$name"
+cp "$source_dir/erroshavelimitstoo" "dist/$name"
 
 if command -v upx >/dev/null 2>&1; then
   echo "Packing with UPX (LZMA)…"

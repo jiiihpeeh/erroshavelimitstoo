@@ -39,16 +39,28 @@ For a smaller Linux download, `scripts/package-native.sh` builds a release
 artifact and optionally packs it with UPX:
 
 ```sh
-./scripts/package-native.sh          # default LaTeX preview
-./scripts/package-native.sh --typst  # adds the Typst-native preview
+./scripts/package-native.sh            # default release
+./scripts/package-native.sh --size     # size-optimized profile
+./scripts/package-native.sh --typst    # Typst preview
+./scripts/package-native.sh --typst --size
 ```
 
-UPX with `--best --lzma` brings the default 27 MB Linux binary down to roughly
-8.2 MB, and the feature-complete Typst build from 70 MB to roughly 21 MB. It is a
-distribution convenience for Linux, not a substitute for the source size:
-avoid UPX for signed Windows/macOS builds, and expect occasional antivirus
-false positives. The web build does not use UPX; its transfer size is the
-Brotli-compressed wasm (~3.6 MB) served by `web/serve.py`.
+Measured Linux x86-64 sizes before and after UPX `--best --lzma`:
+
+| Build | before UPX | after UPX |
+|---|---:|---:|
+| default (`release`) | ~27 MB | ~8.2 MB |
+| `release-size` | ~16 MB | ~5.2 MB |
+| Typst preview (`release`) | ~61 MB | ~17 MB |
+| Typst preview (`release-size`) | ~36 MB | ~12 MB |
+
+`release-size` uses `opt-level = "z"`, fat LTO, one codegen unit and
+`panic = "abort"`. It trades some CPU speed for size; use the default release
+profile when speed matters. UPX is a distribution convenience for Linux, not a
+substitute for the source size: avoid it for signed Windows/macOS builds, and
+expect occasional antivirus false positives. The web build does not use UPX;
+its transfer size is the Brotli-compressed wasm (~3.6 MB) served by
+`web/serve.py`.
 
 ## Features
 
@@ -102,7 +114,7 @@ cannot be converted or compiled, that formula falls back to the LaTeX renderer
 and the reason is shown in the input row.
 
 The feature is off by default because the Typst compiler and its fonts add a
-large native binary (roughly 70 MB release versus 27 MB without it). It is
+large native binary (roughly 61 MB release versus 27 MB without it). It is
 not part of the web build; the WebAssembly bundle keeps the smaller
 `latex-rust` preview. See
 [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the design,

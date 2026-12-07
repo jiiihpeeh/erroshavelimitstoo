@@ -83,12 +83,13 @@ struct TypstEngine {
 
 impl TypstEngine {
     fn new() -> Result<Self, String> {
-        let mut fonts = Vec::new();
-        for data in typst_assets::fonts() {
-            fonts.extend(Font::iter(Bytes::new(data)));
-        }
+        // Reuse the STIX face already embedded for the LaTeX preview.  This
+        // avoids shipping a second multi-megabyte font collection (Typst's
+        // default New Computer Modern/Libertinus set is ~9 MB) and keeps the
+        // two preview backends visually close.
+        let fonts: Vec<Font> = Font::iter(Bytes::new(latex_rust::STIX_TWO_MATH_OTF)).collect();
         if fonts.is_empty() {
-            return Err("no Typst fonts were bundled".to_string());
+            return Err("could not load the STIX math font".to_string());
         }
         let book = FontBook::from_fonts(&fonts);
         Ok(Self {
@@ -106,7 +107,8 @@ impl TypstEngine {
         };
         Source::detached(format!(
             "#set page(width: auto, height: auto, margin: 0pt)\n\
-             #set text(font: \"New Computer Modern Math\", size: {size}pt)\n\
+             #set text(font: \"STIX Two Math\", size: {size}pt)\n\
+             #show math.equation: set text(font: \"STIX Two Math\")\n\
              {block}$ {math} $"
         ))
     }

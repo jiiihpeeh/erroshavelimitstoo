@@ -970,7 +970,6 @@ dependencies = [
  "tex2typst-rs",
  "tiny-skia-path 0.12.0",
  "typst",
- "typst-assets",
  "typst-layout",
  "typst-svg",
  "usvg 0.50.0",

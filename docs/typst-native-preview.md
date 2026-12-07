@@ -16,8 +16,10 @@ The current implementation uses the **SVG → usvg → lyon → egui mesh** rout
 (option D in section 3) rather than walking Typst's frame items directly. That
 keeps the implementation independent of Typst layout internals while preserving
 vector output. A direct frame walk remains a possible later optimization. The
-native feature adds roughly 42 MB to the release binary (70 MB versus 28 MB);
-it is intentionally excluded from the web bundle.
+native feature adds roughly 34 MB to the default release binary (61 MB versus
+27 MB; 36 MB versus 16 MB with the `release-size` profile). It reuses the
+already-embedded STIX face instead of shipping Typst's ~9 MB New Computer
+Modern font set. It is intentionally excluded from the web bundle.
 
 This document is the design and delivery plan for the remaining phases.
 
