@@ -25,7 +25,7 @@ cp target/release/erroshavelimitstoo "dist/$name"
 
 if command -v upx >/dev/null 2>&1; then
   echo "Packing with UPX (LZMA)…"
-  upx --lzma "dist/$name"
+  upx --best --lzma "dist/$name"
   upx -t "dist/$name"
 else
   echo "UPX not found; leaving the binary uncompressed."

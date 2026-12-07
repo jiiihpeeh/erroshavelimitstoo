@@ -43,8 +43,8 @@ artifact and optionally packs it with UPX:
 ./scripts/package-native.sh --typst  # adds the Typst-native preview
 ```
 
-UPX with LZMA brings the default 27 MB Linux binary down to roughly 8.3 MB,
-and the feature-complete Typst build from 70 MB to roughly 22 MB. It is a
+UPX with `--best --lzma` brings the default 27 MB Linux binary down to roughly
+8.2 MB, and the feature-complete Typst build from 70 MB to roughly 21 MB. It is a
 distribution convenience for Linux, not a substitute for the source size:
 avoid UPX for signed Windows/macOS builds, and expect occasional antivirus
 false positives. The web build does not use UPX; its transfer size is the
