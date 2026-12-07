@@ -35,6 +35,21 @@ native Wayland. Wayland-only sessions use native Wayland automatically.
 PDF export picks the first available engine from XeLaTeX, LuaLaTeX, PDFLaTeX
 and Typst. SVG, PNG, LaTeX and Typst export need nothing external.
 
+For a smaller Linux download, `scripts/package-native.sh` builds a release
+artifact and optionally packs it with UPX:
+
+```sh
+./scripts/package-native.sh          # default LaTeX preview
+./scripts/package-native.sh --typst  # adds the Typst-native preview
+```
+
+UPX with LZMA brings the default 27 MB Linux binary down to roughly 8.3 MB,
+and the feature-complete Typst build from 70 MB to roughly 22 MB. It is a
+distribution convenience for Linux, not a substitute for the source size:
+avoid UPX for signed Windows/macOS builds, and expect occasional antivirus
+false positives. The web build does not use UPX; its transfer size is the
+Brotli-compressed wasm (~3.6 MB) served by `web/serve.py`.
+
 ## Features
 
 - Symbolic differentiation and error propagation:
@@ -87,8 +102,9 @@ cannot be converted or compiled, that formula falls back to the LaTeX renderer
 and the reason is shown in the input row.
 
 The feature is off by default because the Typst compiler and its fonts add a
-large native binary (roughly 70 MB release versus 28 MB without it). It is not part of the web build; the WebAssembly bundle
-keeps the smaller `latex-rust` preview. See
+large native binary (roughly 70 MB release versus 27 MB without it). It is
+not part of the web build; the WebAssembly bundle keeps the smaller
+`latex-rust` preview. See
 [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the design,
 risks and the plan for a lazy-loaded web module.
 
