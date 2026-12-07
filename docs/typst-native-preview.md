@@ -1,8 +1,25 @@
 # Plan: optional Typst-native preview renderer
 
-Status: proposed, not implemented. This document is a design and delivery plan
-for using Typst's own layout engine to render the equation preview instead of
-always translating to LaTeX and drawing with `latex-rust`.
+Status: the native Typst preview is implemented as an optional feature. The
+preview compiles Typst math, converts the resulting SVG into egui triangle
+meshes (the SVG itself is vector; no raster preview is used), and falls back to
+`latex-rust` for any formula that fails. It remains off by default and is not
+included in the web build.
+
+Run it with:
+
+```sh
+cargo run --release --features typst-preview
+```
+
+The current implementation uses the **SVG → usvg → lyon → egui mesh** route
+(option D in section 3) rather than walking Typst's frame items directly. That
+keeps the implementation independent of Typst layout internals while preserving
+vector output. A direct frame walk remains a possible later optimization. The
+native feature adds roughly 42 MB to the release binary (70 MB versus 28 MB);
+it is intentionally excluded from the web bundle.
+
+This document is the design and delivery plan for the remaining phases.
 
 ## 1. Goal
 

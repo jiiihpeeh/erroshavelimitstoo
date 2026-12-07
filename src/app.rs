@@ -9,7 +9,9 @@ use eframe::egui::{
 };
 
 use crate::export;
-use crate::mathview::MathView;
+use crate::preview::Preview;
+#[cfg(feature = "typst-preview")]
+use crate::preview::PreviewBackend;
 use crate::propagation::{self, CalcResult, InputSyntax, ParsedEquation, SymbolDef};
 
 const EXAMPLES: &[(&str, &str, InputSyntax)] = &[
@@ -192,7 +194,7 @@ pub struct ErrorApp {
     calc_error: Option<String>,
     tab: Tab,
     dark: bool,
-    math: MathView,
+    math: Preview,
     #[cfg(not(target_arch = "wasm32"))]
     clipboard: Option<arboard::Clipboard>,
     status: Option<Status>,
@@ -211,7 +213,7 @@ impl ErrorApp {
             calc_error: None,
             tab: Tab::Basic,
             dark: true,
-            math: MathView::new(),
+            math: Preview::new(),
             #[cfg(not(target_arch = "wasm32"))]
             clipboard: None,
             status: None,
@@ -563,6 +565,26 @@ impl ErrorApp {
                         .small()
                         .color(p.muted),
                     );
+                    #[cfg(feature = "typst-preview")]
+                    {
+                        ui.separator();
+                        let mut use_typst = self.math.backend() == PreviewBackend::Typst;
+                        let response = ui.checkbox(&mut use_typst, "Typst preview");
+                        if response.changed() {
+                            self.math.set_backend(if use_typst {
+                                PreviewBackend::Typst
+                            } else {
+                                PreviewBackend::Latex
+                            });
+                        }
+                        if let Some(error) = self.math.typst_error() {
+                            ui.label(
+                                RichText::new(format!("fallback: {error}"))
+                                    .small()
+                                    .color(p.error),
+                            );
+                        }
+                    }
                 });
             });
 

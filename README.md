@@ -73,6 +73,25 @@ The Typst source is translated to the symbolic engine's notation. The rendered
 output is still typeset natively by `latex-rust`, so it remains vector and
 crisp at any zoom level.
 
+## Optional Typst-native preview
+
+A native-only experimental backend can render the preview with Typst's own
+layout engine instead of translating to LaTeX and using `latex-rust`:
+
+```sh
+cargo run --release --features typst-preview
+```
+
+Use the **Typst preview** checkbox next to the syntax selector. If a formula
+cannot be converted or compiled, that formula falls back to the LaTeX renderer
+and the reason is shown in the input row.
+
+The feature is off by default because the Typst compiler and its fonts add a
+large native binary (roughly 70 MB release versus 28 MB without it). It is not part of the web build; the WebAssembly bundle
+keeps the smaller `latex-rust` preview. See
+[`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the design,
+risks and the plan for a lazy-loaded web module.
+
 ## Web build
 
 The same app compiles to WebAssembly with the `glow`/WebGL backend.
@@ -102,6 +121,8 @@ src/
   propagation.rs   Typst/plain preprocessing + symplex pipeline
   mathview.rs      native vector math widget and image exports
   export.rs        LaTeX/Typst documents, SVG/PNG/PDF export
+  preview.rs       renderer selection (LaTeX by default, Typst opt-in)
+  typstview.rs     Typst-native vector preview (feature `typst-preview`)
   web.rs           wasm-bindgen entry point (browser only)
 web/               index.html, wasm build script and static server instructions
 ```
