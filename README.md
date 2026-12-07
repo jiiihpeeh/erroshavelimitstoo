@@ -127,3 +127,5 @@ must produce `20000 ± 1004.987562…`.
 A future option is a Typst-native renderer for the preview; today Typst input
 is parsed by the same CAS and rendered through `latex-rust`, which keeps the
 preview fully vector without pulling the Typst compiler into the UI loop.
+See [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the
+design and delivery plan.
