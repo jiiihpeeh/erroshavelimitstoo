@@ -1,0 +1,9 @@
+/target
+*.pdf
+*.aux
+*.log
+*.out
+.DS_Store
+web/pkg
+__pycache__/
+*.pyc

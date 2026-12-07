@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://jiiihpeeh.github.io/erroshavelimitstoo/sitemap.xml

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Errors Have Limits Too — Error Propagation Calculator</title>
+    <meta
+      name="description"
+      content="A fast, private error propagation calculator in your browser. Differentiate symbolically, calculate uncertainties, and export LaTeX, Typst, SVG or PNG."
+    />
+    <meta
+      name="keywords"
+      content="error propagation, uncertainty calculator, symbolic math, partial derivatives, error analysis, LaTeX, Typst, Rust, WebAssembly, physics calculator, engineering calculator"
+    />
+    <meta name="author" content="Errors Have Limits Too contributors" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#171923" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="application-name" content="Errors Have Limits Too" />
+    <meta name="apple-mobile-web-app-title" content="Errors Have Limits" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+
+    <link rel="canonical" href="https://jiiihpeeh.github.io/erroshavelimitstoo/" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="modulepreload" href="./pkg/erroshavelimitstoo.js" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Errors Have Limits Too" />
+    <meta property="og:locale" content="en_US" />
+    <meta
+      property="og:title"
+      content="Errors Have Limits Too — Error Propagation Calculator"
+    />
+    <meta
+      property="og:description"
+      content="Differentiate equations symbolically, propagate uncertainties, and export LaTeX, Typst, SVG or PNG. Runs entirely in your browser as WebAssembly."
+    />
+    <meta property="og:url" content="https://jiiihpeeh.github.io/erroshavelimitstoo/" />
+    <meta
+      property="og:image"
+      content="https://jiiihpeeh.github.io/erroshavelimitstoo/og-image.png"
+    />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Errors Have Limits Too error propagation calculator"
+    />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Errors Have Limits Too — Error Propagation Calculator"
+    />
+    <meta
+      name="twitter:description"
+      content="Symbolic error propagation and uncertainty calculation in a fast, private Rust/WebAssembly web app."
+    />
+    <meta
+      name="twitter:image"
+      content="https://jiiihpeeh.github.io/erroshavelimitstoo/og-image.png"
+    />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Errors Have Limits Too",
+        "url": "https://jiiihpeeh.github.io/erroshavelimitstoo/",
+        "description": "Symbolic error propagation calculator with LaTeX and Typst input, native vector equation rendering, and LaTeX/Typst/SVG/PNG export.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires WebAssembly and WebGL2",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Symbolic differentiation and error propagation",
+          "Plain notation and Typst math input",
+          "Native vector equation rendering",
+          "LaTeX, Typst, SVG and PNG export",
+          "Runs locally in the browser",
+          "Open source Rust implementation"
+        ]
+      }
+    </script>
+
+    <style>
+      :root {
+        color-scheme: dark light;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #171923;
+      }
+
+      #app {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        outline: none;
+        touch-action: none;
+      }
+
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: #a0aec0;
+        font: 14px system-ui, sans-serif;
+        background: #171923;
+        transition: opacity 180ms ease;
+      }
+
+      #loading.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .visually-hidden {
+        position: absolute !important;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      noscript {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 2rem;
+        color: #f7fafc;
+        font: 16px/1.6 system-ui, sans-serif;
+        background: #171923;
+        text-align: center;
+      }
+
+      noscript a {
+        color: #63b3ed;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 class="visually-hidden">
+        Errors Have Limits Too — symbolic error propagation calculator
+      </h1>
+      <p class="visually-hidden">
+        Calculate the propagated uncertainty of an equation from its partial
+        derivatives. Enter plain notation such as rho=m_i/V_gamma or Typst math
+        such as $ rho = m_i / V_gamma $, fill in values and uncertainties, and
+        export the result as LaTeX, Typst, SVG or PNG. Everything runs locally in
+        the browser with Rust and WebAssembly; no equation data is sent to a
+        server.
+      </p>
+
+      <canvas
+        id="app"
+        aria-label="Errors Have Limits Too error propagation calculator"
+      ></canvas>
+      <div id="loading" role="status" aria-live="polite">loading native Rust…</div>
+
+      <noscript>
+        <div>
+          <h2>Errors Have Limits Too</h2>
+          <p>
+            This is a client-side symbolic error propagation calculator written in
+            Rust and compiled to WebAssembly. Enable JavaScript to use it.
+          </p>
+          <p>
+            <a href="https://github.com/jiiihpeeh/erroshavelimitstoo-Tauri">
+              View the source on GitHub
+            </a>
+          </p>
+        </div>
+      </noscript>
+    </main>
+
+    <script type="module">
+      import init, { WebHandle } from "./pkg/erroshavelimitstoo.js";
+
+      async function main() {
+        await init();
+        const app = new WebHandle();
+        await app.start(document.getElementById("app"));
+        document.getElementById("loading").classList.add("hidden");
+        window.errorsApp = app;
+      }
+
+      main().catch((error) => {
+        console.error(error);
+        const loading = document.getElementById("loading");
+        loading.textContent =
+          "Could not start the WebGL app. Check the browser console for details.";
+        loading.style.color = "#fc8181";
+      });
+    </script>
+  </body>
+</html>

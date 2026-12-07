@@ -1,0 +1,1279 @@
+//! The egui front end, styled after the original Chakra/Tauri app.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{
+    self, Align, Color32, Key, Layout, Margin, Response, RichText, ScrollArea, Stroke, TextEdit,
+    Vec2,
+};
+
+use crate::export;
+use crate::mathview::MathView;
+use crate::propagation::{self, CalcResult, InputSyntax, ParsedEquation, SymbolDef};
+
+const EXAMPLES: &[(&str, &str, InputSyntax)] = &[
+    ("rho = m_i / V_gamma", "rho=m_i/V_gamma", InputSyntax::Plain),
+    ("y = x^2 + l_mu", "y=x**2+l_mu", InputSyntax::Plain),
+    (
+        "E_rel = sqrt((m_0 c^2)^2 + (p c)^2)",
+        "E_rel=sqrt((m_0 *c**2)**2+(p*c)**2)",
+        InputSyntax::Plain,
+    ),
+    (
+        "nu = beta / (m_alpha - r)",
+        "nu=beta/(m_alpha -r)",
+        InputSyntax::Plain,
+    ),
+    (
+        "s = (sqrt(k_lambda) + exp(-p) + log(6)) / pi + 8.09e32",
+        "s=(sqrt(k_lambda) +exp(-p)+log(6))/(pi) + 8.09e32",
+        InputSyntax::Plain,
+    ),
+    (
+        "Typst: rho = m_i / V_gamma",
+        "$ rho = m_i / V_gamma $",
+        InputSyntax::Typst,
+    ),
+    (
+        "Typst: E_rel = sqrt((m_0 c^2)^2 + (p c)^2)",
+        "$ E_\"rel\" = sqrt((m_0 c^2)^2 + (p c)^2) $",
+        InputSyntax::Typst,
+    ),
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Tab {
+    Basic,
+    Simplified,
+    Parts,
+    Construction,
+}
+
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::Basic, Tab::Simplified, Tab::Parts, Tab::Construction];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Basic => "Basic",
+            Tab::Simplified => "Simplified",
+            Tab::Parts => "Parts",
+            Tab::Construction => "Construction",
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SymbolRow {
+    name: String,
+    value: String,
+    error: String,
+}
+
+struct Status {
+    message: String,
+    error: bool,
+    at: Instant,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum Action {
+    CopyLatex,
+    CopyTypst,
+    CopyPng,
+    SaveLatex,
+    SaveTypst,
+    SaveSvg,
+    SavePng,
+    SavePdf,
+}
+
+struct Palette {
+    panel: Color32,
+    card: Color32,
+    border: Color32,
+    text: Color32,
+    muted: Color32,
+    accent: Color32,
+    button: Color32,
+    button_hover: Color32,
+    parse: Color32,
+    parse_hover: Color32,
+    clear: Color32,
+    clear_hover: Color32,
+    clear_text: Color32,
+    examples: Color32,
+    examples_hover: Color32,
+    examples_text: Color32,
+    blue: Color32,
+    blue_hover: Color32,
+    input_panel: Color32,
+    input_bg: Color32,
+    row_even: Color32,
+    result_bg: Color32,
+    result_border: Color32,
+    result_text: Color32,
+    ok: Color32,
+    error: Color32,
+}
+
+impl Palette {
+    fn for_theme(dark: bool) -> Self {
+        if dark {
+            Self {
+                panel: Color32::from_rgb(23, 25, 35),
+                card: Color32::from_rgb(26, 32, 44),
+                border: Color32::from_rgb(45, 55, 72),
+                text: Color32::from_rgb(247, 250, 252),
+                muted: Color32::from_rgb(160, 174, 192),
+                accent: Color32::from_rgb(99, 179, 237),
+                button: Color32::from_rgb(45, 55, 72),
+                button_hover: Color32::from_rgb(74, 85, 104),
+                parse: Color32::from_rgb(47, 133, 90),
+                parse_hover: Color32::from_rgb(56, 161, 105),
+                clear: Color32::from_rgb(155, 44, 44),
+                clear_hover: Color32::from_rgb(197, 48, 48),
+                clear_text: Color32::from_rgb(255, 245, 245),
+                examples: Color32::from_rgb(183, 121, 31),
+                examples_hover: Color32::from_rgb(214, 158, 46),
+                examples_text: Color32::from_rgb(255, 255, 240),
+                blue: Color32::from_rgb(49, 130, 206),
+                blue_hover: Color32::from_rgb(66, 153, 225),
+                input_panel: Color32::from_rgb(26, 39, 51),
+                input_bg: Color32::from_rgb(23, 25, 35),
+                row_even: Color32::from_rgb(30, 37, 48),
+                result_bg: Color32::from_rgb(28, 69, 50),
+                result_border: Color32::from_rgb(47, 133, 90),
+                result_text: Color32::from_rgb(198, 246, 213),
+                ok: Color32::from_rgb(104, 211, 145),
+                error: Color32::from_rgb(252, 129, 129),
+            }
+        } else {
+            Self {
+                panel: Color32::from_rgb(247, 250, 252),
+                card: Color32::WHITE,
+                border: Color32::from_rgb(226, 232, 240),
+                text: Color32::from_rgb(26, 32, 44),
+                muted: Color32::from_rgb(113, 128, 150),
+                accent: Color32::from_rgb(49, 130, 206),
+                button: Color32::from_rgb(237, 242, 247),
+                button_hover: Color32::from_rgb(226, 232, 240),
+                parse: Color32::from_rgb(72, 187, 120),
+                parse_hover: Color32::from_rgb(56, 161, 105),
+                clear: Color32::from_rgb(254, 215, 215),
+                clear_hover: Color32::from_rgb(254, 178, 178),
+                clear_text: Color32::from_rgb(130, 39, 39),
+                examples: Color32::from_rgb(250, 240, 137),
+                examples_hover: Color32::from_rgb(246, 224, 94),
+                examples_text: Color32::from_rgb(116, 66, 16),
+                blue: Color32::from_rgb(66, 153, 225),
+                blue_hover: Color32::from_rgb(49, 130, 206),
+                input_panel: Color32::from_rgb(235, 248, 255),
+                input_bg: Color32::WHITE,
+                row_even: Color32::from_rgb(247, 250, 252),
+                result_bg: Color32::from_rgb(230, 255, 250),
+                result_border: Color32::from_rgb(129, 230, 217),
+                result_text: Color32::from_rgb(35, 78, 82),
+                ok: Color32::from_rgb(47, 133, 90),
+                error: Color32::from_rgb(197, 48, 48),
+            }
+        }
+    }
+}
+
+pub struct ErrorApp {
+    input: String,
+    syntax: InputSyntax,
+    parsed: Option<ParsedEquation>,
+    parse_error: Option<String>,
+    rows: Vec<SymbolRow>,
+    calc: Option<CalcResult>,
+    calc_error: Option<String>,
+    tab: Tab,
+    dark: bool,
+    math: MathView,
+    #[cfg(not(target_arch = "wasm32"))]
+    clipboard: Option<arboard::Clipboard>,
+    status: Option<Status>,
+    export_bar_width: f32,
+}
+
+impl ErrorApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let mut app = Self {
+            input: "rho=m_i/V_gamma".to_string(),
+            syntax: InputSyntax::Plain,
+            parsed: None,
+            parse_error: None,
+            rows: Vec::new(),
+            calc: None,
+            calc_error: None,
+            tab: Tab::Basic,
+            dark: true,
+            math: MathView::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            clipboard: None,
+            status: None,
+            export_bar_width: 430.0,
+        };
+        app.apply_theme(&cc.egui_ctx);
+        app.parse();
+        app
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::for_theme(self.dark)
+    }
+
+    fn apply_theme(&self, ctx: &egui::Context) {
+        let p = self.palette();
+        let mut visuals = if self.dark {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        };
+        visuals.panel_fill = p.panel;
+        visuals.window_fill = p.card;
+        visuals.extreme_bg_color = p.input_bg;
+        visuals.faint_bg_color = p.row_even;
+        visuals.selection.bg_fill = p.accent;
+        visuals.selection.stroke.color = Color32::WHITE;
+        visuals.hyperlink_color = p.accent;
+        visuals.widgets.noninteractive.fg_stroke.color = p.text;
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.open,
+        ] {
+            widget.corner_radius = 6.into();
+            widget.fg_stroke.color = p.text;
+            widget.bg_stroke = Stroke::NONE;
+        }
+        visuals.widgets.inactive.weak_bg_fill = p.button;
+        visuals.widgets.inactive.bg_fill = p.button;
+        visuals.widgets.hovered.weak_bg_fill = p.button_hover;
+        visuals.widgets.hovered.bg_fill = p.button_hover;
+        visuals.widgets.active.weak_bg_fill = p.button_hover;
+        visuals.widgets.active.bg_fill = p.button_hover;
+        visuals.widgets.open.weak_bg_fill = p.button;
+        visuals.widgets.open.bg_fill = p.button;
+        let theme = if self.dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        ctx.set_theme(theme);
+        ctx.set_visuals(visuals);
+        ctx.style_mut_of(theme, |style| {
+            style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+            style.spacing.button_padding = Vec2::new(12.0, 6.0);
+            style.spacing.interact_size.y = 30.0;
+            style
+                .text_styles
+                .insert(egui::TextStyle::Heading, egui::FontId::proportional(22.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
+        });
+    }
+
+    fn card(&self) -> egui::Frame {
+        let p = self.palette();
+        egui::Frame::new()
+            .fill(p.card)
+            .stroke(Stroke::new(1.0, p.border))
+            .corner_radius(10)
+            .inner_margin(Margin::same(16))
+    }
+
+    fn set_status(&mut self, message: impl Into<String>, error: bool) {
+        self.status = Some(Status {
+            message: message.into(),
+            error,
+            at: Instant::now(),
+        });
+    }
+
+    fn parse(&mut self) {
+        match propagation::parse(&self.input, self.syntax) {
+            Ok(parsed) => {
+                let previous = std::mem::take(&mut self.rows);
+                self.rows = parsed
+                    .symbols
+                    .iter()
+                    .map(|symbol| {
+                        let old = previous.iter().find(|row| row.name == symbol.name);
+                        SymbolRow {
+                            name: symbol.name.clone(),
+                            value: old.map(|r| r.value.clone()).unwrap_or_else(|| "1".into()),
+                            error: old.map(|r| r.error.clone()).unwrap_or_else(|| "0.1".into()),
+                        }
+                    })
+                    .collect();
+                self.syntax = parsed.syntax;
+                self.parsed = Some(parsed);
+                self.parse_error = None;
+                self.calc = None;
+                self.calc_error = None;
+                self.tab = Tab::Basic;
+                self.math.clear();
+            }
+            Err(error) => {
+                self.parsed = None;
+                self.rows.clear();
+                self.calc = None;
+                self.calc_error = None;
+                self.parse_error = Some(error);
+                self.math.clear();
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.input.clear();
+        self.parsed = None;
+        self.parse_error = None;
+        self.rows.clear();
+        self.calc = None;
+        self.calc_error = None;
+        self.status = None;
+        self.math.clear();
+    }
+
+    fn calculate(&mut self) {
+        let Some(parsed) = &self.parsed else {
+            return;
+        };
+        let mut values = HashMap::new();
+        for row in &self.rows {
+            let value = match parse_number(&row.value) {
+                Some(value) if value >= 0.0 => value,
+                _ => {
+                    self.calc = None;
+                    self.calc_error = Some(format!(
+                        "the value of `{}` must be zero or positive",
+                        row.name
+                    ));
+                    return;
+                }
+            };
+            let error = match parse_number(&row.error) {
+                Some(error) if error >= 0.0 => error,
+                _ => {
+                    self.calc = None;
+                    self.calc_error = Some(format!(
+                        "the uncertainty of `{}` must be zero or positive",
+                        row.name
+                    ));
+                    return;
+                }
+            };
+            values.insert(row.name.clone(), (value, error));
+        }
+        match parsed.calculate(&values) {
+            Ok(result) => {
+                self.calc = Some(result);
+                self.calc_error = None;
+            }
+            Err(error) => {
+                self.calc = None;
+                self.calc_error = Some(error);
+            }
+        }
+    }
+
+    fn frame_ui(&mut self, root: &mut egui::Ui, ctx: &egui::Context) {
+        let command_enter =
+            ctx.input(|input| input.modifiers.command && input.key_pressed(Key::Enter));
+        if command_enter {
+            self.parse();
+        }
+
+        let p = self.palette();
+        egui::Panel::top("header")
+            .frame(
+                egui::Frame::new()
+                    .fill(p.card)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .inner_margin(Margin::symmetric(20, 12)),
+            )
+            .show(root, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("Errors Have Limits Too")
+                                .size(21.0)
+                                .strong()
+                                .color(p.text),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "symbolic error propagation · native Rust · no Python, no web view",
+                            )
+                            .small()
+                            .color(p.muted),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let label = if self.dark {
+                            "Light theme"
+                        } else {
+                            "Dark theme"
+                        };
+                        if color_button(ui, label, p.blue, p.blue_hover, Color32::WHITE, 0.0)
+                            .clicked()
+                        {
+                            self.dark = !self.dark;
+                            self.apply_theme(ctx);
+                            self.math.clear();
+                        }
+                    });
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(p.panel).inner_margin(Margin::same(16)))
+            .show(root, |ui| {
+                ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.input_card(ui);
+                        if let Some(error) = self.parse_error.clone() {
+                            self.error_card(ui, &error);
+                        }
+                        if self.parsed.is_some() {
+                            let ctx = ui.ctx().clone();
+                            self.export_toolbar(ui, &ctx);
+                            self.equation_card(ui);
+                            self.tabs_and_formula(ui);
+                            self.symbol_table(ui);
+                            self.calculate_row(ui);
+                            self.result_card(ui);
+                        } else if self.parse_error.is_none() {
+                            ui.add_space(12.0);
+                            ui.label(
+                                RichText::new(
+                                    "Type an equation and press Parse. Both the original notation and Typst math are accepted.",
+                                )
+                                .color(p.muted),
+                            );
+                        }
+                        ui.add_space(18.0);
+                        ui.separator();
+                        ui.label(
+                            RichText::new(
+                                "symplex for symbolic math · latex-rust for native vector typesetting · egui for the UI",
+                            )
+                            .small()
+                            .color(p.muted),
+                        );
+                        ui.add_space(12.0);
+                    });
+            });
+
+        if let Some(status) = &self.status {
+            let remaining = Duration::from_secs(5).saturating_sub(status.at.elapsed());
+            if remaining.is_zero() {
+                self.status = None;
+            } else {
+                ctx.request_repaint_after(remaining);
+            }
+        }
+    }
+
+    fn input_card(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let mut parse_clicked = false;
+        let mut clear_clicked = false;
+        let mut example: Option<(String, InputSyntax)> = None;
+
+        egui::Frame::new()
+            .fill(p.input_panel)
+            .stroke(Stroke::new(1.0, p.border))
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Insert an equation").strong().color(p.text));
+                    let width = (ui.available_width() - 400.0).max(170.0);
+                    let hint = match self.syntax {
+                        InputSyntax::Plain => "rho=m_i/V_gamma",
+                        InputSyntax::Typst => "$ rho = m_i / V_gamma $",
+                    };
+                    let response = styled_text_field(
+                        ui,
+                        &mut self.input,
+                        width,
+                        32.0,
+                        p.text,
+                        p.input_bg,
+                        p.border,
+                        p.accent,
+                        Some(hint),
+                    );
+                    if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+                        parse_clicked = true;
+                    }
+                    if color_button(ui, "Parse", p.parse, p.parse_hover, Color32::WHITE, 74.0)
+                        .clicked()
+                    {
+                        parse_clicked = true;
+                    }
+                    if color_button(ui, "Clear", p.clear, p.clear_hover, p.clear_text, 72.0)
+                        .clicked()
+                    {
+                        clear_clicked = true;
+                    }
+                    menu_button(
+                        ui,
+                        "Examples",
+                        p.examples,
+                        p.examples_hover,
+                        p.examples_text,
+                        330.0,
+                        &p,
+                        |ui| {
+                            for (label, equation, syntax) in EXAMPLES {
+                                if ui.button(*label).clicked() {
+                                    example = Some(((*equation).to_string(), *syntax));
+                                    ui.close();
+                                }
+                            }
+                        },
+                    );
+                });
+
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Syntax").small().color(p.muted));
+                    ui.selectable_value(&mut self.syntax, InputSyntax::Plain, "Plain");
+                    ui.selectable_value(&mut self.syntax, InputSyntax::Typst, "Typst");
+                    ui.label(
+                        RichText::new(match self.syntax {
+                            InputSyntax::Plain => "x**2, sqrt(x), log(x), pi",
+                            InputSyntax::Typst => "$...$ blocks, frac(a,b), arcsin(x), x^2",
+                        })
+                        .small()
+                        .color(p.muted),
+                    );
+                });
+            });
+
+        if clear_clicked {
+            self.clear();
+        } else if let Some((equation, syntax)) = example {
+            self.input = equation;
+            self.syntax = syntax;
+            self.parse();
+        } else if parse_clicked {
+            self.parse();
+        }
+    }
+
+    fn error_card(&mut self, ui: &mut egui::Ui, message: &str) {
+        let p = self.palette();
+        egui::Frame::new()
+            .fill(if self.dark {
+                Color32::from_rgb(60, 32, 34)
+            } else {
+                Color32::from_rgb(255, 240, 240)
+            })
+            .stroke(Stroke::new(1.0, p.error))
+            .corner_radius(10)
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Could not parse the equation")
+                        .strong()
+                        .color(p.error),
+                );
+                ui.label(RichText::new(message).color(p.error));
+            });
+    }
+
+    fn export_toolbar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let p = self.palette();
+        let mut action = None;
+        ui.add_space(8.0);
+        let mut left = f32::INFINITY;
+        let mut right = f32::NEG_INFINITY;
+        ui.horizontal(|ui| {
+            ui.add_space(((ui.available_width() - self.export_bar_width) / 2.0).max(0.0));
+            let copy = color_button(ui, "Copy LaTeX code", p.button, p.button_hover, p.text, 0.0)
+                .on_hover_text("Copy a complete LaTeX document to the clipboard");
+            left = left.min(copy.rect.left());
+            right = right.max(copy.rect.right());
+            if copy.clicked() {
+                action = Some(Action::CopyLatex);
+            }
+
+            let copy_typst =
+                color_button(ui, "Copy Typst code", p.button, p.button_hover, p.text, 0.0)
+                    .on_hover_text("Copy a complete Typst document to the clipboard");
+            left = left.min(copy_typst.rect.left());
+            right = right.max(copy_typst.rect.right());
+            if copy_typst.clicked() {
+                action = Some(Action::CopyTypst);
+            }
+
+            let save = color_button(ui, "Save LaTeX file", p.button, p.button_hover, p.text, 0.0);
+            left = left.min(save.rect.left());
+            right = right.max(save.rect.right());
+            if save.clicked() {
+                action = Some(Action::SaveLatex);
+            }
+
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let pdf = color_button(ui, "Save as PDF", p.button, p.button_hover, p.text, 0.0);
+                left = left.min(pdf.rect.left());
+                right = right.max(pdf.rect.right());
+                if pdf.clicked() {
+                    action = Some(Action::SavePdf);
+                }
+            }
+
+            let more = menu_button(
+                ui,
+                "More",
+                p.button,
+                p.button_hover,
+                p.text,
+                230.0,
+                &p,
+                |ui| {
+                    if ui.button("Save Typst document (.typ)").clicked() {
+                        action = Some(Action::SaveTypst);
+                        ui.close();
+                    }
+                    ui.separator();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if ui.button("Copy equation as PNG").clicked() {
+                        action = Some(Action::CopyPng);
+                        ui.close();
+                    }
+                    if ui.button("Save equation as PNG").clicked() {
+                        action = Some(Action::SavePng);
+                        ui.close();
+                    }
+                    if ui.button("Save equation as SVG").clicked() {
+                        action = Some(Action::SaveSvg);
+                        ui.close();
+                    }
+                },
+            );
+            left = left.min(more.rect.left());
+            right = right.max(more.rect.right());
+        });
+        if right.is_finite() && right > left {
+            self.export_bar_width = right - left;
+        }
+        if let Some(status) = &self.status {
+            if status.at.elapsed() < Duration::from_secs(5) {
+                ui.label(
+                    RichText::new(&status.message)
+                        .small()
+                        .color(if status.error { p.error } else { p.ok }),
+                );
+            }
+        }
+        if let Some(action) = action {
+            self.run_action(action, ctx);
+        }
+    }
+
+    fn run_action(&mut self, action: Action, ctx: &egui::Context) {
+        let Some(parsed) = self.parsed.clone() else {
+            return;
+        };
+        let latex = export::latex_document(&parsed, self.calc);
+        let result = (|| -> Result<(), String> {
+            match action {
+                Action::CopyLatex => {
+                    ctx.copy_text(latex);
+                    self.set_status("LaTeX document copied to the clipboard", false);
+                }
+                Action::CopyTypst => {
+                    let typst = export::typst_document(&parsed, self.calc)?;
+                    ctx.copy_text(typst);
+                    self.set_status("Typst document copied to the clipboard", false);
+                }
+                Action::CopyPng => {
+                    self.copy_png()?;
+                    self.set_status("PNG image copied to the clipboard", false);
+                }
+                Action::SaveLatex => {
+                    if let Some(path) =
+                        export::save_text("equation.tex", "tex", "LaTeX document", &latex)?
+                    {
+                        self.set_status(format!("Saved {}", path.display()), false);
+                    }
+                }
+                Action::SaveTypst => {
+                    let typst = export::typst_document(&parsed, self.calc)?;
+                    if let Some(path) =
+                        export::save_text("equation.typ", "typ", "Typst document", &typst)?
+                    {
+                        self.set_status(format!("Saved {}", path.display()), false);
+                    }
+                }
+                Action::SaveSvg => {
+                    let svg =
+                        self.math
+                            .svg(&self.current_formula().unwrap_or_default(), 24, true)?;
+                    if let Some(path) = export::save_text("equation.svg", "svg", "SVG image", &svg)?
+                    {
+                        self.set_status(format!("Saved {}", path.display()), false);
+                    }
+                }
+                Action::SavePng => {
+                    let png =
+                        self.math
+                            .png(&self.current_formula().unwrap_or_default(), 24, true)?;
+                    if let Some(path) =
+                        export::save_bytes("equation.png", "png", "PNG image", &png)?
+                    {
+                        self.set_status(format!("Saved {}", path.display()), false);
+                    }
+                }
+                Action::SavePdf => self.save_pdf_dialog(&latex, &parsed)?,
+            }
+            Ok(())
+        })();
+
+        if let Err(error) = result {
+            self.set_status(error, true);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn copy_png(&mut self) -> Result<(), String> {
+        let formula = self
+            .current_formula()
+            .ok_or_else(|| "nothing to copy".to_string())?;
+        let png = self.math.png(&formula, 24, true)?;
+        let image = image::load_from_memory(&png)
+            .map_err(|e| format!("could not decode the rendered image: {e}"))?;
+        let rgba = image.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        if self.clipboard.is_none() {
+            self.clipboard = Some(
+                arboard::Clipboard::new()
+                    .map_err(|e| format!("could not open the system clipboard: {e}"))?,
+            );
+        }
+        self.clipboard
+            .as_mut()
+            .expect("clipboard was just created")
+            .set_image(arboard::ImageData {
+                width: width as usize,
+                height: height as usize,
+                bytes: std::borrow::Cow::Owned(rgba.into_raw()),
+            })
+            .map_err(|e| format!("could not copy the image: {e}"))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn copy_png(&mut self) -> Result<(), String> {
+        Err("clipboard images are not available in the browser; use Save PNG".to_string())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_pdf_dialog(&mut self, latex: &str, parsed: &ParsedEquation) -> Result<(), String> {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("PDF", &["pdf"])
+            .set_file_name("equation.pdf")
+            .save_file()
+        {
+            let typst = export::typst_document(parsed, self.calc).unwrap_or_default();
+            let engine = export::save_pdf(latex, &typst, &path)?;
+            self.set_status(format!("Saved {} (via {engine})", path.display()), false);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn save_pdf_dialog(&mut self, _latex: &str, _parsed: &ParsedEquation) -> Result<(), String> {
+        Err("PDF export is not available in the browser".to_string())
+    }
+
+    fn equation_card(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let Some(parsed) = &self.parsed else {
+            return;
+        };
+        let equation = parsed.equation_latex.clone();
+        let simplified = parsed.equation_simplified_latex.clone();
+        self.card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new("Parsed Equation")
+                        .small()
+                        .strong()
+                        .color(p.muted),
+                );
+                self.math.show(ui, &equation, 28, true);
+                if let Some(simplified) = simplified {
+                    ui.label(RichText::new("Simplified").small().color(p.muted));
+                    self.math.show(ui, &simplified, 22, true);
+                }
+            });
+        });
+    }
+
+    fn tabs_and_formula(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let Some(parsed) = &self.parsed else {
+            return;
+        };
+
+        let mut selected = None;
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            for tab in Tab::ALL {
+                let active = self.tab == tab;
+                let color = if active { p.accent } else { p.muted };
+                let response = ui.add(
+                    egui::Button::new(RichText::new(tab.label()).strong().color(color))
+                        .frame(false)
+                        .min_size(Vec2::new(88.0, 30.0)),
+                );
+                if active {
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(response.rect.left() + 6.0, response.rect.bottom()),
+                            egui::pos2(response.rect.right() - 6.0, response.rect.bottom()),
+                        ],
+                        Stroke::new(2.5, p.accent),
+                    );
+                }
+                if response.clicked() {
+                    selected = Some(tab);
+                }
+            }
+        });
+        if let Some(tab) = selected {
+            self.tab = tab;
+        }
+        ui.separator();
+
+        let prefix = parsed.error_prefix_latex();
+        let formula = match self.tab {
+            Tab::Basic => format!("{prefix}{}", parsed.error_basic_latex),
+            Tab::Simplified => format!("{prefix}{}", parsed.error_simplified_latex),
+            Tab::Construction => format!("{prefix}{}", parsed.error_construction_latex),
+            Tab::Parts => format!("{prefix}{}", parsed.error_basic_latex),
+        };
+        let parts = parsed.diff_parts_latex.clone();
+        let part_sum = if parts.is_empty() {
+            String::new()
+        } else {
+            let terms = (1..=parts.len())
+                .map(|index| format!("\\Delta_{{{index}}}^2"))
+                .collect::<Vec<_>>()
+                .join(" + ");
+            format!("{prefix}\\sqrt{{{terms}}}")
+        };
+
+        self.card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if self.tab == Tab::Parts {
+                if parts.is_empty() {
+                    ui.label(RichText::new("This equation has no variables.").color(p.muted));
+                }
+                for (index, part) in parts.iter().enumerate() {
+                    self.math
+                        .show(ui, &format!("\\Delta_{{{}}} = {part}", index + 1), 21, true);
+                }
+                if !part_sum.is_empty() {
+                    ui.separator();
+                    self.math.show(ui, &part_sum, 21, true);
+                }
+            } else {
+                ui.vertical_centered(|ui| {
+                    self.math.show(ui, &formula, 28, true);
+                });
+                if self.tab == Tab::Simplified
+                    && parsed.error_simplified_latex == parsed.error_basic_latex
+                {
+                    ui.label(
+                        RichText::new("The expression is already in its simplest form.")
+                            .small()
+                            .color(p.muted),
+                    );
+                }
+            }
+            ui.add_space(4.0);
+            ui.collapsing("LaTeX source", |ui| {
+                ui.horizontal(|ui| {
+                    if color_button(ui, "Copy formula", p.button, p.button_hover, p.text, 0.0)
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(formula.clone());
+                    }
+                });
+                ui.add(egui::Label::new(RichText::new(&formula).monospace().small()).wrap());
+            });
+            ui.collapsing("Typst source", |ui| {
+                match export::latex_to_typst(&formula) {
+                    Ok(typst) => {
+                        let typst = format!("$ {typst} $");
+                        ui.horizontal(|ui| {
+                            if color_button(
+                                ui,
+                                "Copy formula",
+                                p.button,
+                                p.button_hover,
+                                p.text,
+                                0.0,
+                            )
+                            .clicked()
+                            {
+                                ui.ctx().copy_text(typst.clone());
+                            }
+                        });
+                        ui.add(egui::Label::new(RichText::new(&typst).monospace().small()).wrap());
+                    }
+                    Err(error) => {
+                        ui.label(RichText::new(error).small().color(p.error));
+                    }
+                }
+            });
+        });
+    }
+
+    fn symbol_table(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let Some(parsed) = &self.parsed else {
+            return;
+        };
+        let symbols: Vec<SymbolDef> = parsed.symbols.clone();
+        if symbols.is_empty() {
+            return;
+        }
+
+        let mut changed = false;
+        self.card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new("Variables and uncertainties")
+                    .strong()
+                    .color(p.text),
+            );
+            ui.add_space(4.0);
+
+            let variable_width = 92.0;
+            let field_width = 190.0;
+            let pair_gap = 34.0;
+            let table_width = variable_width * 2.0 + field_width * 2.0 + pair_gap;
+            let pad = ((ui.available_width() - table_width) / 2.0).max(0.0);
+
+            ui.horizontal(|ui| {
+                ui.add_space(pad);
+                fixed_label(ui, "Variable", variable_width, p.muted);
+                fixed_label(ui, "Value", field_width, p.muted);
+                ui.add_space(pair_gap);
+                fixed_label(ui, "Uncertainty", variable_width, p.muted);
+                fixed_label(ui, "Value", field_width, p.muted);
+            });
+            ui.separator();
+
+            let math = &mut self.math;
+            let rows = &mut self.rows;
+            for (index, (symbol, row)) in symbols.iter().zip(rows.iter_mut()).enumerate() {
+                let background = if index % 2 == 0 { p.row_even } else { p.card };
+                egui::Frame::new()
+                    .fill(background)
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(6, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add_space(pad);
+                            let response = math.show_inline(ui, &symbol.latex, 18);
+                            ui.add_space((variable_width - response.rect.width()).max(8.0));
+                            let value_valid = parse_number(&row.value).is_some_and(|v| v >= 0.0);
+                            let value_response =
+                                ui.add_sized(
+                                    [field_width, 30.0],
+                                    TextEdit::singleline(&mut row.value)
+                                        .text_color(if value_valid { p.text } else { p.error }),
+                                );
+                            changed |= value_response.changed();
+
+                            ui.add_space(pair_gap);
+                            let response = math.show_inline(ui, &symbol.error_latex, 18);
+                            ui.add_space((variable_width - response.rect.width()).max(8.0));
+                            let error_valid = parse_number(&row.error).is_some_and(|e| e >= 0.0);
+                            let error_response =
+                                ui.add_sized(
+                                    [field_width, 30.0],
+                                    TextEdit::singleline(&mut row.error)
+                                        .text_color(if error_valid { p.text } else { p.error }),
+                                );
+                            changed |= error_response.changed();
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+            ui.label(
+                RichText::new("Values and uncertainties must be zero or positive.")
+                    .small()
+                    .color(p.muted),
+            );
+        });
+
+        if changed {
+            self.calc = None;
+            self.calc_error = None;
+        }
+    }
+
+    fn calculate_row(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let valid = self.rows.iter().all(row_is_valid);
+        let mut clicked = false;
+        ui.vertical_centered(|ui| {
+            if color_button(ui, "Calculate", p.button, p.button_hover, p.text, 130.0).clicked() {
+                clicked = true;
+            }
+            if !valid {
+                ui.label(
+                    RichText::new("Enter finite, non-negative values and uncertainties first.")
+                        .small()
+                        .color(p.error),
+                );
+            }
+        });
+        if clicked {
+            self.calculate();
+        }
+    }
+
+    fn result_card(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        if let Some(error) = self.calc_error.clone() {
+            egui::Frame::new()
+                .fill(if self.dark {
+                    Color32::from_rgb(60, 32, 34)
+                } else {
+                    Color32::from_rgb(255, 240, 240)
+                })
+                .stroke(Stroke::new(1.0, p.error))
+                .corner_radius(10)
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(error).color(p.error));
+                });
+        }
+        let Some(calc) = self.calc else {
+            return;
+        };
+        let Some(parsed) = &self.parsed else {
+            return;
+        };
+        let latex = parsed.result_latex(calc);
+        let raw = format!("value = {:?}   uncertainty = {:?}", calc.value, calc.error);
+        egui::Frame::new()
+            .fill(p.result_bg)
+            .stroke(Stroke::new(1.0, p.result_border))
+            .corner_radius(10)
+            .inner_margin(Margin::same(16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new("Result").strong().color(p.result_text));
+                    self.math.show(ui, &latex, 26, true);
+                    ui.label(RichText::new(raw).small().color(p.muted));
+                });
+            });
+    }
+
+    fn current_formula(&self) -> Option<String> {
+        let parsed = self.parsed.as_ref()?;
+        let prefix = parsed.error_prefix_latex();
+        Some(match self.tab {
+            Tab::Basic | Tab::Parts => format!("{prefix}{}", parsed.error_basic_latex),
+            Tab::Simplified => format!("{prefix}{}", parsed.error_simplified_latex),
+            Tab::Construction => format!("{prefix}{}", parsed.error_construction_latex),
+        })
+    }
+}
+
+impl eframe::App for ErrorApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.frame_ui(ui, &ctx);
+    }
+}
+
+fn color_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    fill: Color32,
+    hover: Color32,
+    text: Color32,
+    min_width: f32,
+) -> Response {
+    ui.scope(|ui| {
+        let widgets = &mut ui.style_mut().visuals.widgets;
+        widgets.inactive.weak_bg_fill = fill;
+        widgets.inactive.bg_fill = fill;
+        widgets.hovered.weak_bg_fill = hover;
+        widgets.hovered.bg_fill = hover;
+        widgets.active.weak_bg_fill = hover;
+        widgets.active.bg_fill = hover;
+        widgets.open.weak_bg_fill = fill;
+        widgets.open.bg_fill = fill;
+        for widget in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            widget.fg_stroke.color = text;
+            widget.corner_radius = 6.into();
+            widget.bg_stroke = Stroke::NONE;
+        }
+        ui.add(
+            egui::Button::new(RichText::new(label).strong().color(text))
+                .min_size(Vec2::new(min_width, 32.0)),
+        )
+    })
+    .inner
+}
+
+#[allow(clippy::too_many_arguments)]
+fn menu_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    fill: Color32,
+    hover: Color32,
+    text: Color32,
+    estimated_width: f32,
+    palette: &Palette,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) -> Response {
+    let response = color_button(ui, label, fill, hover, text, 0.0);
+    let aligns_right =
+        response.rect.right() + estimated_width > ui.ctx().content_rect().right() - 8.0;
+    let align = if aligns_right {
+        egui::RectAlign::BOTTOM_END
+    } else {
+        egui::RectAlign::BOTTOM_START
+    };
+    egui::Popup::menu(&response)
+        .align(align)
+        .gap(4.0)
+        .frame(popup_frame(palette))
+        .show(|ui| {
+            style_popup(ui, palette);
+            add_contents(ui);
+        });
+    response
+}
+
+fn popup_frame(p: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(p.card)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(8)
+        .inner_margin(Margin::same(6))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 6],
+            blur: 18,
+            spread: 0,
+            color: if p.card.r() > 128 {
+                Color32::from_black_alpha(36)
+            } else {
+                Color32::from_black_alpha(90)
+            },
+        })
+}
+
+fn style_popup(ui: &mut egui::Ui, p: &Palette) {
+    let style = ui.style_mut();
+    style.spacing.button_padding = Vec2::new(10.0, 6.0);
+    style.spacing.item_spacing = Vec2::new(4.0, 2.0);
+    style
+        .text_styles
+        .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+    style.visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    style.visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
+    style.visuals.widgets.hovered.weak_bg_fill = p.button_hover;
+    style.visuals.widgets.hovered.bg_fill = p.button_hover;
+    style.visuals.widgets.active.weak_bg_fill = p.button_hover;
+    style.visuals.widgets.active.bg_fill = p.button_hover;
+    for widget in [
+        &mut style.visuals.widgets.inactive,
+        &mut style.visuals.widgets.hovered,
+        &mut style.visuals.widgets.active,
+    ] {
+        widget.fg_stroke.color = p.text;
+        widget.bg_stroke = Stroke::NONE;
+        widget.corner_radius = 5.into();
+    }
+}
+
+fn fixed_label(ui: &mut egui::Ui, text: &str, width: f32, color: Color32) {
+    let response = ui.label(RichText::new(text).small().color(color));
+    ui.add_space((width - response.rect.width()).max(4.0));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn styled_text_field(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    width: f32,
+    height: f32,
+    text_color: Color32,
+    background: Color32,
+    border: Color32,
+    focus: Color32,
+    hint: Option<&str>,
+) -> Response {
+    ui.scope(|ui| {
+        ui.style_mut().visuals.extreme_bg_color = background;
+        let widgets = &mut ui.style_mut().visuals.widgets;
+        for widget in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            widget.bg_stroke = Stroke::new(1.0, border);
+            widget.corner_radius = 5.into();
+        }
+        widgets.hovered.bg_stroke = Stroke::new(1.0, focus);
+        widgets.active.bg_stroke = Stroke::new(1.0, focus);
+        let mut field = TextEdit::singleline(value)
+            .text_color(text_color)
+            .vertical_align(Align::Center);
+        if let Some(hint) = hint {
+            field = field.hint_text(hint);
+        }
+        ui.add_sized([width, height], field)
+    })
+    .inner
+}
+
+fn parse_number(input: &str) -> Option<f64> {
+    let value: f64 = input.trim().parse().ok()?;
+    value.is_finite().then_some(value)
+}
+
+fn row_is_valid(row: &SymbolRow) -> bool {
+    parse_number(&row.value).is_some_and(|value| value >= 0.0)
+        && parse_number(&row.error).is_some_and(|error| error >= 0.0)
+}

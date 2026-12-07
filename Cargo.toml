@@ -1,0 +1,60 @@
+[package]
+name = "erroshavelimitstoo"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99"
+description = "Native error-propagation calculator with symbolic math and LaTeX rendering in Rust"
+license = "MIT"
+
+[lib]
+name = "erroshavelimitstoo"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+eframe = { version = "=0.36.2", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "links",
+    "wayland",
+    "x11",
+] }
+egui = "=0.36.2"
+latex-rust = { version = "3.0.3", features = ["egui", "png"] }
+symplex = "0.60.1"
+tex2typst-rs = "0.4.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+rfd = "0.18.0"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+log = "0.4"
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "Document",
+    "Element",
+    "EventTarget",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "Url",
+    "Window",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "none"
