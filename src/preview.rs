@@ -1,8 +1,9 @@
 //! Preview backend selection.
 //!
-//! The default is the mature `latex-rust` renderer.  Enabling the optional
-//! `typst-preview` feature adds a Typst-native renderer without changing the
-//! symbolic pipeline.  Per-item failures fall back to LaTeX.
+//! Typst is the default renderer when the `typst-preview` feature is compiled
+//! in (it is part of the default features). The mature `latex-rust` renderer
+//! remains available as an explicit choice and as the per-item fallback. Build
+//! with `--no-default-features` for a LaTeX-only binary.
 
 use eframe::egui;
 use egui::{Response, Ui};
@@ -33,13 +34,17 @@ impl Default for Preview {
 
 impl Preview {
     pub fn new() -> Self {
-        #[cfg(feature = "typst-preview")]
-        let typst = Some(TypstMathView::new());
         Self {
             latex: MathView::new(),
             #[cfg(feature = "typst-preview")]
-            typst,
-            backend: PreviewBackend::Latex,
+            // Create the Typst engine lazily: on wasm it costs startup time and
+            // ~8 MB of linear memory even before the first render.
+            typst: None,
+            backend: if cfg!(feature = "typst-preview") {
+                PreviewBackend::Typst
+            } else {
+                PreviewBackend::Latex
+            },
             last_error: None,
         }
     }
@@ -65,7 +70,9 @@ impl Preview {
     pub fn typst_available(&self) -> bool {
         #[cfg(feature = "typst-preview")]
         {
-            self.typst.as_ref().is_some_and(TypstMathView::available)
+            // `None` means the compiled-in backend has not been initialized
+            // yet, so it is still available on demand.
+            self.typst.as_ref().is_none_or(TypstMathView::available)
         }
         #[cfg(not(feature = "typst-preview"))]
         {
@@ -80,16 +87,13 @@ impl Preview {
     pub fn show(&mut self, ui: &mut Ui, latex: &str, size: u32, display: bool) -> Response {
         #[cfg(feature = "typst-preview")]
         if self.backend == PreviewBackend::Typst {
-            if let Some(typst) = &mut self.typst {
-                match typst.show(ui, latex, size, display) {
-                    Ok(response) => {
-                        self.last_error = None;
-                        return response;
-                    }
-                    Err(error) => self.last_error = Some(error),
+            let typst = self.typst.get_or_insert_with(TypstMathView::new);
+            match typst.show(ui, latex, size, display) {
+                Ok(response) => {
+                    self.last_error = None;
+                    return response;
                 }
-            } else {
-                self.last_error = Some("Typst preview is not available".to_string());
+                Err(error) => self.last_error = Some(error),
             }
         }
         self.latex.show(ui, latex, size, display)
@@ -106,10 +110,9 @@ impl Preview {
     pub fn svg(&mut self, latex: &str, size: u32, display: bool) -> Result<String, String> {
         #[cfg(feature = "typst-preview")]
         if self.backend == PreviewBackend::Typst {
-            if let Some(typst) = &mut self.typst {
-                if let Ok(svg) = typst.svg(latex, size, display) {
-                    return Ok(svg);
-                }
+            let typst = self.typst.get_or_insert_with(TypstMathView::new);
+            if let Ok(svg) = typst.svg(latex, size, display) {
+                return Ok(svg);
             }
         }
         self.latex.svg(latex, size, display)

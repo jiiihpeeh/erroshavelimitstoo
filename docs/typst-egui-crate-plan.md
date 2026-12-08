@@ -1,9 +1,13 @@
-# Plan: `typst-egui` experimental renderer crate
+# Plan: `typst-equations-egui` experimental renderer crate
 
-Status: the initial `0.1.0` scaffold now lives at
-<https://github.com/jiiihpeeh/typst-egui>. It is not published to crates.io yet.
+Status: the crate is now published from Git as
+[`typst-equations-egui`](https://github.com/jiiihpeeh/typst-equations-egui).
+This application adopts release `v0.2.1` for its default `typst-preview`
+feature; `src/typstview.rs` is a thin adapter over `TypstRenderer`. The crate
+is still not published to crates.io. This document is kept as the original
+design plan; the shipped API and pipeline are summarized in the crate README.
 
-Working title: **`typst-egui`** (available on crates.io at the time of writing).
+Working title: **`typst-equations-egui`**.
 
 ## 1. Purpose
 
@@ -160,7 +164,7 @@ Current implementation notes that should be carried over:
 ## 6. Crate layout
 
 ```
-typst-egui/
+typst-equations-egui/
   Cargo.toml
   README.md
   LICENSE-MIT
@@ -344,8 +348,9 @@ text to prove the baseline/size behavior.
 
 ## 16. Recommendation
 
-Start as a **separate repository** named `typst-egui`, copy the current
-`typstview.rs` pipeline, and publish `0.1.0` as an explicitly experimental
-math-only renderer. Keep this application on a pinned git revision of the
-crate until the API settles. Treat wasm as a measurement exercise after the
-native API and test corpus are stable.
+Start as a **separate repository** named `typst-equations-egui`, copy the
+current `typstview.rs` pipeline, and publish `0.1.0` as an explicitly
+experimental math-only renderer. Keep this application on a pinned git revision
+of the crate until the API settles. Treat wasm as a measurement exercise after
+the native API and test corpus are stable. This application now uses `v0.2.1`
+through its `typst-preview` feature.

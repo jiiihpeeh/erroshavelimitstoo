@@ -2,20 +2,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+latex=0
 typst=0
 size_profile=0
 for arg in "$@"; do
   case "$arg" in
+    --latex) latex=1 ;;
     --typst) typst=1 ;;
     --size) size_profile=1 ;;
-    *) echo "usage: $0 [--typst] [--size]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--latex|--typst] [--size]" >&2; exit 2 ;;
   esac
 done
 
+if [ "$latex" = 1 ] && [ "$typst" = 1 ]; then
+  echo "error: --latex and --typst are mutually exclusive" >&2
+  exit 2
+fi
+
 features=()
 suffix=""
-if [ "$typst" = 1 ]; then
-  features=(--features typst-preview)
+if [ "$latex" = 1 ]; then
+  features=(--no-default-features)
+  suffix="-latex"
+elif [ "$typst" = 1 ]; then
   suffix="-typst"
 fi
 

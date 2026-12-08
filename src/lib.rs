@@ -1,7 +1,5 @@
-#[cfg(all(target_arch = "wasm32", feature = "typst-preview"))]
-compile_error!(
-    "typst-preview is currently a native-only feature; the web build keeps the LaTeX preview"
-);
+// The optional Typst preview backend builds for both native and wasm. Web
+// builds include it only when `web/build.sh --typst` is used.
 
 pub mod app;
 pub mod export;

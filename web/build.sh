@@ -2,7 +2,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build --target wasm32-unknown-unknown --profile wasm-release --lib
+latex=0
+for arg in "$@"; do
+  case "$arg" in
+    --latex) latex=1 ;;
+    --typst) latex=0 ;;
+    *) echo "usage: $0 [--latex]" >&2; exit 2 ;;
+  esac
+done
+
+features=()
+if [ "$latex" = 1 ]; then
+  features=(--no-default-features)
+  echo "Building the smaller LaTeX-only bundle…"
+else
+  echo "Including the Typst preview backend…"
+fi
+
+cargo build --target wasm32-unknown-unknown --profile wasm-release --lib "${features[@]}"
 wasm-bindgen \
   --target web \
   --out-dir web/pkg \
