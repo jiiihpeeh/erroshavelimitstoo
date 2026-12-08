@@ -1,6 +1,6 @@
 //! Document and image export.
 //!
-//! LaTeX/Typst are text formats; SVG and PNG are rendered by `latex-rust`
+//! LaTeX/Typst are text formats; SVG and PNG come from the Typst renderer
 //! itself.  PDF export is optional and uses an installed XeLaTeX/PDFLaTeX,
 //! matching the old app's behaviour.
 
@@ -364,13 +364,8 @@ mod tests {
     #[test]
     fn svg_export_is_vector_paths() {
         let parsed = parse("rho=m_i/V_gamma", InputSyntax::Plain).unwrap();
-        let font = latex_rust::MathFont::stix_two_math().unwrap();
-        let svg = latex_rust::latex_to_svg(
-            &parsed.error_basic_latex,
-            &font,
-            &latex_rust::SvgOptions::new(),
-        )
-        .unwrap();
+        let mut view = crate::typstview::TypstMathView::new();
+        let svg = view.svg(&parsed.error_basic_latex, 24, true).unwrap();
         assert!(svg.contains("<svg"));
         assert!(svg.contains("<path"));
         assert!(!svg.contains("<image"));

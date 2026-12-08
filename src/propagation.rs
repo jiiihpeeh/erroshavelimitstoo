@@ -785,8 +785,7 @@ mod tests {
                 InputSyntax::Typst,
             ),
         ];
-        let font = latex_rust::MathFont::stix_two_math().unwrap();
-        let options = latex_rust::SvgOptions::new();
+        let mut view = crate::typstview::TypstMathView::new();
         for (input, syntax) in cases {
             let parsed = parse(input, syntax).unwrap_or_else(|e| panic!("{input}: {e}"));
             let mut formulas = vec![
@@ -814,7 +813,7 @@ mod tests {
                     .map(|part| format!("\\Delta_1 = {part}")),
             );
             for formula in formulas {
-                latex_rust::latex_to_svg(&formula, &font, &options)
+                view.render(&formula, 24, true)
                     .unwrap_or_else(|e| panic!("{input}: {e}\n{formula}"));
             }
         }

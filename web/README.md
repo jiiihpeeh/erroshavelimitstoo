@@ -13,9 +13,9 @@ The release wasm is built with a separate `wasm-release` profile
 (`opt-level = "z"`, fat LTO, one codegen unit, `panic = "abort"`) and then run
 through Binaryen:
 
-- raw wasm: ~12 MB (down from ~17 MB)
-- Brotli: ~3.6 MB (served automatically by `web/serve.py`)
-- gzip: ~4.7 MB
+- raw wasm: ~21 MB
+- Brotli: ~6.6 MB (served automatically by `web/serve.py`)
+- gzip: ~8.5 MB
 
 `web/build.sh` writes pre-compressed `.wasm.br` and `.wasm.gz` next to the wasm
 and falls back cleanly if `wasm-opt`, `brotli` or `gzip` are not installed.
@@ -24,11 +24,11 @@ compression for `application/wasm`.
 
 ## Browser capabilities
 
-The browser build runs the same egui/symplex/latex-rust pipeline compiled to
-WebAssembly. PDF export is excluded because the browser has no native TeX or
-Typst compiler. LaTeX, Typst, SVG and PNG downloads work through the browser;
-image-to-clipboard is unavailable, while text clipboard copying uses the
-browser clipboard API.
+The browser build runs the same egui/symplex/Typst pipeline compiled to
+WebAssembly, including Typst SVG and PNG exports. PDF export is excluded because
+it relies on an external TeX or Typst command-line tool. LaTeX, Typst, SVG and
+PNG downloads work through the browser; image-to-clipboard is unavailable,
+while text clipboard copying uses the browser clipboard API.
 
 ## SEO
 

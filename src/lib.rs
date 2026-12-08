@@ -1,14 +1,10 @@
-// The optional Typst preview backend builds for both native and wasm. Web
-// builds include it only when `web/build.sh --typst` is used.
+// Typst is the rendering backend on both native and wasm.
 
 pub mod app;
 pub mod export;
-pub mod mathview;
 pub mod preview;
 pub mod propagation;
+pub mod typstview;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
-
-#[cfg(feature = "typst-preview")]
-pub mod typstview;

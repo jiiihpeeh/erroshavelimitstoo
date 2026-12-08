@@ -10,8 +10,6 @@ use eframe::egui::{
 
 use crate::export;
 use crate::preview::Preview;
-#[cfg(feature = "typst-preview")]
-use crate::preview::PreviewBackend;
 use crate::propagation::{self, CalcResult, InputSyntax, ParsedEquation, SymbolDef};
 
 const EXAMPLES: &[(&str, &str, InputSyntax)] = &[
@@ -472,7 +470,7 @@ impl ErrorApp {
                         ui.separator();
                         ui.label(
                             RichText::new(
-                                "symplex for symbolic math · latex-rust for native vector typesetting · egui for the UI",
+                                "symplex for symbolic math · Typst for native vector typesetting · egui for the UI",
                             )
                             .small()
                             .color(p.muted),
@@ -565,25 +563,13 @@ impl ErrorApp {
                         .small()
                         .color(p.muted),
                     );
-                    #[cfg(feature = "typst-preview")]
-                    {
+                    if let Some(error) = self.math.error() {
                         ui.separator();
-                        let mut use_typst = self.math.backend() == PreviewBackend::Typst;
-                        let response = ui.checkbox(&mut use_typst, "Typst preview");
-                        if response.changed() {
-                            self.math.set_backend(if use_typst {
-                                PreviewBackend::Typst
-                            } else {
-                                PreviewBackend::Latex
-                            });
-                        }
-                        if let Some(error) = self.math.typst_error() {
-                            ui.label(
-                                RichText::new(format!("fallback: {error}"))
-                                    .small()
-                                    .color(p.error),
-                            );
-                        }
+                        ui.label(
+                            RichText::new(format!("render error: {error}"))
+                                .small()
+                                .color(p.error),
+                        );
                     }
                 });
             });

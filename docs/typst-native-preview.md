@@ -1,9 +1,8 @@
-# Plan: optional Typst-native preview renderer
+# Design: Typst-native preview renderer
 
-Status: Typst is the default preview backend on native and wasm. It compiles
-Typst math into egui triangle meshes and falls back to `latex-rust` for any
-formula that fails. `latex-rust` remains selectable from the UI, and
-LaTeX-only builds are available for size.
+Status: Typst is the only preview and image-export renderer on native and wasm.
+`latex-rust` has been removed. A formula that fails to convert or compile shows
+an error instead of falling back to another renderer.
 
 Run it with:
 
@@ -12,31 +11,23 @@ cargo run --release
 ./web/build.sh
 ```
 
-For a LaTeX-only build:
-
-```sh
-cargo run --release --no-default-features
-./web/build.sh --latex
-```
-
-The implementation is now a thin adapter over the separate
+The implementation is a thin adapter over the separate
 [`typst-equations-egui`](https://github.com/jiiihpeeh/typst-equations-egui)
-crate (v0.2.1). That crate uses its **direct frame → egui mesh** backend
-(option C in section 3): it compiles one equation, walks Typst's layout frames
-and tessellates glyph outlines with lyon, with no SVG round-trip. The earlier
-in-tree **SVG → usvg → lyon → egui mesh** prototype is preserved in the crate
-as an opt-in `svg-backend` feature for parity tests and SVG export. A
-`release-size` build of the crate's renderer-only CLI is below 10 MiB; the
-application binary remains larger because it also contains the calculator and
-egui shell. The crate bundles the STIX math face instead of Typst's ~9 MB New
-Computer Modern font set. The default web bundle is ~19 MB wasm (~5.8 MB
-Brotli); `./web/build.sh --latex` produces a ~12 MB (~3.6 MB Brotli) LaTeX-only
-bundle. On wasm the renderer is created lazily on the first preview, so its
-~8 MB of linear memory is not reserved until the app actually renders.
+crate (v0.2.1). The crate uses its **direct frame → egui mesh** backend
+(option C in section 3) for the preview: it compiles one equation, walks Typst's
+layout frames and tessellates glyph outlines with lyon. The app also enables the
+crate's `svg-backend` to emit Typst SVG, and rasterizes that SVG at 300 dpi with
+`resvg` for PNG export. A `release-size` build of the crate's renderer-only CLI
+is below 10 MiB; the application binary remains larger because it also contains
+the calculator, SVG/PNG export and egui shell. The crate bundles the STIX math
+face instead of Typst's ~9 MB New Computer Modern font set. The web bundle is
+~21 MB wasm (~6.6 MB Brotli). On wasm the renderer is created lazily on the
+first preview, so its ~8 MB of linear memory is not reserved until the app
+actually renders.
 
 The sections below are the original design and delivery plan. They still
 describe the goals and trade-offs, but recommendations such as "native-only"
-are superseded by the status above.
+or keeping a LaTeX fallback are superseded by the status above.
 
 ## 1. Goal
 

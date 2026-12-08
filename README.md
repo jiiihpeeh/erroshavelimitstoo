@@ -9,8 +9,8 @@ The whole numerical and rendering pipeline now runs in-process:
 |---|---|---|
 | UI | React + Chakra + Tauri web view | `egui` / `eframe` |
 | Symbolic math | SymPy in Pyodide or system Python | `symplex` |
-| Math typesetting | KaTeX / MathJax | Typst via `typst-equations-egui`; `latex-rust` fallback |
-| Image output | Nim + Pixie (SVG → PNG) | `latex-rust` (SVG / PNG) |
+| Math typesetting | KaTeX / MathJax | Typst via `typst-equations-egui` (vector egui meshes) |
+| Image output | Nim + Pixie (SVG → PNG) | Typst SVG, rasterized to PNG with `resvg` |
 | Clipboard image | `wl-copy` / `xclip` shell-outs | `arboard` |
 | Equation input | plain SymPy notation | plain notation **and Typst math** |
 | Export | LaTeX, PDF via XeLaTeX | LaTeX, Typst, SVG, PNG, PDF via XeLaTeX/LuaLaTeX/PDFLaTeX/Typst |
@@ -22,7 +22,7 @@ browser.
 
 ## Build and run
 
-Requires Rust 1.99 or newer (the `latex-rust` requirement).
+Requires Rust 1.99 or newer.
 
 ```sh
 cargo run --release
@@ -41,31 +41,25 @@ For a smaller Linux download, `scripts/package-native.sh` builds a release
 artifact and optionally packs it with UPX:
 
 ```sh
-./scripts/package-native.sh            # default Typst preview
+./scripts/package-native.sh            # default release
 ./scripts/package-native.sh --size     # size-optimized profile
-./scripts/package-native.sh --latex    # smaller LaTeX-only build
-./scripts/package-native.sh --latex --size
 ```
-
-`--typst` is also accepted as an explicit name for the default.
 
 Measured Linux x86-64 sizes before and after UPX `--best --lzma`:
 
 | Build | before UPX | after UPX |
 |---|---:|---:|
-| LaTeX-only (`--latex`, `release`) | ~27 MB | ~8.2 MB |
-| LaTeX-only (`--latex --size`) | ~16 MB | ~5.2 MB |
-| default / Typst (`release`) | ~41 MB | ~12 MB |
-| default / Typst (`release-size`) | ~23 MB | ~7.8 MB |
+| default (`release`) | ~46 MB | ~14 MB |
+| `release-size` | ~26 MB | ~8.7 MB |
 
-The Typst rows use `typst-equations-egui` v0.2.1 with its minimal equation
-backend. `release-size` uses `opt-level = "z"`, fat LTO, one codegen unit and
-`panic = "abort"`. It trades some CPU speed for size; use the default release
-profile when speed matters. UPX is a distribution convenience for Linux, not a
-substitute for the source size: avoid it for signed Windows/macOS builds, and
-expect occasional antivirus false positives. The web build does not use UPX;
-its transfer size is the Brotli-compressed wasm (~5.8 MB, or ~3.6 MB with
-`--latex`) served by `web/serve.py`.
+The renderer uses `typst-equations-egui` v0.2.1 for Typst layout and SVG
+output, with `resvg` for PNG export. `release-size` uses `opt-level = "z"`, fat
+LTO, one codegen unit and `panic = "abort"`. It trades some CPU speed for size;
+use the default release profile when speed matters. UPX is a distribution
+convenience for Linux, not a substitute for the source size: avoid it for
+signed Windows/macOS builds, and expect occasional antivirus false positives.
+The web build does not use UPX; its transfer size is the Brotli-compressed wasm
+(~6.6 MB) served by `web/serve.py`.
 
 ## Features
 
@@ -79,13 +73,13 @@ its transfer size is the Brotli-compressed wasm (~5.8 MB, or ~3.6 MB with
   - Typst `log(x)` / `log(x, base)` keep their base-10/general-base meaning
   - `pi` and `e` are constants
 - Basic, Simplified, Parts and Construction views
-- Native **vector** equation rendering in the UI (Typst layout or STIX
-  outlines — equations are never rasterized for display)
-- HiDPI-correct preview: the DPI is applied once and the outlined meshes are
+- Native **vector** equation rendering in the UI (Typst layout → egui meshes —
+  equations are never rasterized for display)
+- HiDPI-correct preview: the DPI is applied once and the vector meshes are
   4× MSAA anti-aliased
-- SVG export is a true vector document (`<path>` outlines, no embedded raster
-  image)
-- PNG export at 300 dpi for pasting into ordinary documents
+- SVG export is a true vector document from Typst (`<path>` outlines, no
+  embedded raster image)
+- PNG export at 300 dpi, rasterized from the Typst SVG
 - Values and uncertainties are treated as non-negative physical quantities,
   matching the positive-symbol assumptions used by the symbolic engine
 - Copy/save a full LaTeX document, a full Typst document, or the current
@@ -102,40 +96,33 @@ $ s = (sqrt(k_lambda) + exp(-p) + ln(6)) / pi + 8.09e32 $
 ```
 
 The Typst source is translated to the symbolic engine's notation. The preview
-is typeset with Typst by default, so it remains vector and crisp at any zoom
-level; `latex-rust` is still available as an alternative renderer.
+is typeset with Typst, so it remains vector and crisp at any zoom level.
 
-## Typst-native preview (default)
+## Typst-native rendering
 
-The preview now uses Typst's own layout engine by default instead of
-translating to LaTeX and using `latex-rust`. It is available on native and in
+The preview and image exports use Typst's own layout engine on native and in
 WebAssembly builds:
 
 ```sh
-cargo run --release                       # Typst preview
-cargo run --release --no-default-features # smaller LaTeX-only build
-./web/build.sh                            # Typst preview
-./web/build.sh --latex                    # smaller LaTeX-only bundle
+cargo run --release
+./web/build.sh
 ```
 
 The backend is a thin adapter over
 [`typst-equations-egui`](https://github.com/jiiihpeeh/typst-equations-egui)
 v0.2.1. The crate compiles one Typst equation and walks the resulting layout
-into egui triangle meshes directly, using its bundled STIX math face. No
-browser, external Typst binary or raster intermediate is involved.
+into egui triangle meshes directly, using its bundled STIX math face. SVG
+exports come from the same Typst layout; PNG exports rasterize that SVG at
+300 dpi with `resvg`. No browser, external Typst binary or raster preview is
+involved.
 
-The **Typst preview** checkbox next to the syntax selector is on by default;
-unchecking it switches back to `latex-rust`. If a formula cannot be converted
-or compiled, that formula falls back to the LaTeX renderer and the reason is
-shown in the input row. SVG export keeps using the `latex-rust` renderer
-because the app enables the crate's minimal equation backend, which omits the
-SVG round-trip.
+The old `latex-rust` renderer has been removed. If a formula cannot be
+converted or compiled, the error is shown in the input row and in place of the
+formula. LaTeX and Typst document exports are still available as text formats.
 
-Typst is part of the default Cargo features. It adds a large native binary and
-sizeable wasm module: the default web build is ~19 MB uncompressed and ~5.8 MB
-over Brotli, compared with ~12 MB and ~3.6 MB for `--latex`. The renderer is
-created lazily on the first preview, so its runtime memory cost is paid only
-when the app actually renders. See
+The wasm module is ~21 MB uncompressed and ~6.6 MB over Brotli. The renderer is
+created lazily on the first render, so its runtime memory cost is paid only when
+the app actually renders. See
 [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the design
 and risks, and
 [`docs/typst-egui-crate-plan.md`](docs/typst-egui-crate-plan.md) for the
@@ -146,8 +133,7 @@ standalone renderer crate plan.
 The same app compiles to WebAssembly with the `glow`/WebGL backend.
 
 ```sh
-./web/build.sh            # default Typst preview; ~5.8 MB Brotli
-./web/build.sh --latex    # LaTeX-only; ~3.6 MB Brotli
+./web/build.sh            # Typst preview + SVG/PNG export; ~6.6 MB Brotli
 python3 web/serve.py
 # open http://localhost:8080
 ```
@@ -159,8 +145,8 @@ robots.txt, a manifest and icons live in `web/`.
 
 PDF export is deliberately omitted from the web build because it relies on an
 external TeX or Typst command-line tool. The embedded Typst renderer produces
-egui geometry, not PDF pages. LaTeX, Typst, SVG and PNG exports download through
-the browser. Text clipboard copying works through the browser clipboard API;
+egui geometry and SVG, not PDF pages. LaTeX, Typst, SVG and PNG exports download
+through the browser. Text clipboard copying works through the browser clipboard API;
 copying an image to the clipboard is native-only.
 
 ## Project layout
@@ -170,10 +156,9 @@ src/
   main.rs          eframe entry point
   app.rs           egui UI, state, interaction
   propagation.rs   Typst/plain preprocessing + symplex pipeline
-  mathview.rs      native vector math widget and image exports
   export.rs        LaTeX/Typst documents, SVG/PNG/PDF export
-  preview.rs       renderer selection (Typst by default, LaTeX fallback)
-  typstview.rs     adapter for `typst-equations-egui` (feature `typst-preview`)
+  preview.rs       Typst preview rendering and error reporting
+  typstview.rs     adapter for `typst-equations-egui` (preview, SVG, PNG)
   web.rs           wasm-bindgen entry point (browser only)
 web/               index.html, wasm build script and static server instructions
 ```
@@ -181,8 +166,7 @@ web/               index.html, wasm build script and static server instructions
 ## Tests
 
 ```sh
-cargo test                        # default Typst backend
-cargo test --no-default-features  # LaTeX-only build
+cargo test
 # PDF smoke test (needs XeLaTeX):
 cargo test pdf_export_smoke -- --ignored
 ```

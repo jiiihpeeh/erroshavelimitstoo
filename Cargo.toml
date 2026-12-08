@@ -3,7 +3,7 @@ name = "erroshavelimitstoo"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
-description = "Native error-propagation calculator with symbolic math and LaTeX rendering in Rust"
+description = "Native error-propagation calculator with symbolic math and Typst rendering in Rust"
 license = "MIT"
 
 [lib]
@@ -19,15 +19,14 @@ eframe = { version = "=0.36.2", default-features = false, features = [
     "x11",
 ] }
 egui = "=0.36.2"
-latex-rust = { version = "3.0.3", features = ["egui", "png"] }
 symplex = "0.60.1"
 tex2typst-rs = "0.4.1"
 
-typst-equations-egui = { git = "https://github.com/jiiihpeeh/typst-equations-egui", tag = "v0.2.1", optional = true }
-
-[features]
-default = ["typst-preview"]
-typst-preview = ["dep:typst-equations-egui"]
+typst-equations-egui = { git = "https://github.com/jiiihpeeh/typst-equations-egui", tag = "v0.2.1", features = [
+    "svg-backend",
+    "frame-backend",
+] }
+resvg = { version = "0.47.0", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
