@@ -9,14 +9,16 @@ The whole numerical and rendering pipeline now runs in-process:
 |---|---|---|
 | UI | React + Chakra + Tauri web view | `egui` / `eframe` |
 | Symbolic math | SymPy in Pyodide or system Python | `symplex` |
-| Math typesetting | KaTeX / MathJax | `latex-rust` (STIX Two Math, native vector shapes) |
+| Math typesetting | KaTeX / MathJax | Typst via `typst-equations-egui`; `latex-rust` fallback |
 | Image output | Nim + Pixie (SVG → PNG) | `latex-rust` (SVG / PNG) |
 | Clipboard image | `wl-copy` / `xclip` shell-outs | `arboard` |
 | Equation input | plain SymPy notation | plain notation **and Typst math** |
 | Export | LaTeX, PDF via XeLaTeX | LaTeX, Typst, SVG, PNG, PDF via XeLaTeX/LuaLaTeX/PDFLaTeX/Typst |
 
-There is no Python interpreter, no WASM, no web view, no Nim, and no
-remote rendering service involved.
+There is no Python interpreter, no JavaScript math renderer, no web view, no
+Nim, and no remote rendering service involved. The optional web build compiles
+the same Rust pipeline to WebAssembly; the native app itself does not embed a
+browser.
 
 ## Build and run
 
@@ -135,7 +137,9 @@ over Brotli, compared with ~12 MB and ~3.6 MB for `--latex`. The renderer is
 created lazily on the first preview, so its runtime memory cost is paid only
 when the app actually renders. See
 [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the design
-and risks.
+and risks, and
+[`docs/typst-egui-crate-plan.md`](docs/typst-egui-crate-plan.md) for the
+standalone renderer crate plan.
 
 ## Web build
 
@@ -153,10 +157,11 @@ unit), the wasm is optimized with Binaryen, and the local server serves a
 Brotli-compressed module. SEO metadata, Open Graph, JSON-LD, a sitemap,
 robots.txt, a manifest and icons live in `web/`.
 
-PDF export is deliberately omitted from the web build because the browser has
-no native TeX or Typst compiler. LaTeX, Typst, SVG and PNG exports download
-through the browser. Text clipboard copying works through the browser clipboard
-API; copying an image to the clipboard is native-only.
+PDF export is deliberately omitted from the web build because it relies on an
+external TeX or Typst command-line tool. The embedded Typst renderer produces
+egui geometry, not PDF pages. LaTeX, Typst, SVG and PNG exports download through
+the browser. Text clipboard copying works through the browser clipboard API;
+copying an image to the clipboard is native-only.
 
 ## Project layout
 
@@ -176,7 +181,8 @@ web/               index.html, wasm build script and static server instructions
 ## Tests
 
 ```sh
-cargo test
+cargo test                        # default Typst backend
+cargo test --no-default-features  # LaTeX-only build
 # PDF smoke test (needs XeLaTeX):
 cargo test pdf_export_smoke -- --ignored
 ```
@@ -190,13 +196,3 @@ must produce `20000 ± 1004.987562…`.
 - The "System Python / WASM Python" switch. There is only one native path now.
 - The remote WebSocket LaTeX rendering service.
 - The settings dialog. The only setting left is the theme toggle.
-
-A future option is a Typst-native renderer for the preview; today Typst input
-is parsed by the same CAS and rendered through `latex-rust`, which keeps the
-preview fully vector without pulling the Typst compiler into the UI loop.
-See [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the
-design and delivery plan, and
-[`docs/typst-egui-crate-plan.md`](docs/typst-egui-crate-plan.md) for the
-plan behind the standalone experimental
-[`typst-equations-egui`](https://github.com/jiiihpeeh/typst-equations-egui)
-renderer crate.
