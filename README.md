@@ -177,4 +177,6 @@ A future option is a Typst-native renderer for the preview; today Typst input
 is parsed by the same CAS and rendered through `latex-rust`, which keeps the
 preview fully vector without pulling the Typst compiler into the UI loop.
 See [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the
-design and delivery plan.
+design and delivery plan, and
+[`docs/typst-egui-crate-plan.md`](docs/typst-egui-crate-plan.md) for the
+plan to extract the renderer into a standalone experimental `typst-egui` crate.
