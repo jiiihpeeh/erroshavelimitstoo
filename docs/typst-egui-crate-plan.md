@@ -1,5 +1,8 @@
 # Plan: `typst-egui` experimental renderer crate
 
+Status: the initial `0.1.0` scaffold now lives at
+<https://github.com/jiiihpeeh/typst-egui>. It is not published to crates.io yet.
+
 Working title: **`typst-egui`** (available on crates.io at the time of writing).
 
 ## 1. Purpose

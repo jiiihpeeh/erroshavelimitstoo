@@ -179,4 +179,5 @@ preview fully vector without pulling the Typst compiler into the UI loop.
 See [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the
 design and delivery plan, and
 [`docs/typst-egui-crate-plan.md`](docs/typst-egui-crate-plan.md) for the
-plan to extract the renderer into a standalone experimental `typst-egui` crate.
+plan behind the standalone experimental
+[`typst-egui`](https://github.com/jiiihpeeh/typst-egui) renderer crate.
