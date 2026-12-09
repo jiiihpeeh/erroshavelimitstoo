@@ -53,12 +53,32 @@ jobs:
           tool: wasm-bindgen-cli@${{ steps.wasm-bindgen.outputs.version }}
 
       - name: Install Binaryen
+        env:
+          BINARYEN_VERSION: version_133
+        run: |
+          # Ubuntu's binaryen 108 miscompiles the wasm-bindgen externref table
+          # export, so fetch a current release instead of using apt.
+          curl -fsSL -o "$RUNNER_TEMP/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz"
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}/bin/wasm-opt" --version
+
+      - name: Install wabt
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binaryen
+          sudo apt-get install -y --no-install-recommends wabt
 
       - name: Build web app
         run: ./web/build.sh
+
+      - name: Check reference-table export
+        run: |
+          wasm-objdump -x web/pkg/erroshavelimitstoo_bg.wasm > "$RUNNER_TEMP/wasm-exports.txt"
+          table=$(sed -n 's/.*table\[\([0-9][0-9]*\)\] -> "__wbindgen_externrefs"/\1/p' "$RUNNER_TEMP/wasm-exports.txt")
+          test -n "$table"
+          grep -q "table\[$table\] type=externref" "$RUNNER_TEMP/wasm-exports.txt"
+          echo "__wbindgen_externrefs is table[$table], an externref table"
 
       - name: Stage static site
         run: |
