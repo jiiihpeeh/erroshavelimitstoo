@@ -124,7 +124,7 @@ pub fn typst_document(
 /// Convert a LaTeX math formula to Typst math source (without `$` delimiters).
 pub fn latex_to_typst(latex: &str) -> Result<String, String> {
     let converted = tex2typst_rs::tex2typst(latex)
-        .map_err(|e| format!("could not convert a formula to Typst: {e}"))?;
+        .map_err(|e| format!("could not convert the LaTeX input: {e}"))?;
     // `tex2typst-rs` maps `\partial` to `diff`, but Typst spells it `partial`.
     Ok(replace_typst_word(&converted, "diff", "partial"))
 }

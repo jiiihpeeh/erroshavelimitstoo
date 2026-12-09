@@ -13,17 +13,16 @@ cargo run --release
 
 The implementation is a thin adapter over the separate
 [`typst-equations-egui`](https://github.com/jiiihpeeh/typst-equations-egui)
-crate (v0.2.1). The crate uses its **direct frame → egui mesh** backend
+crate (v0.4.2). The crate uses its **direct frame → egui mesh** backend
 (option C in section 3) for the preview: it compiles one equation, walks Typst's
-layout frames and tessellates glyph outlines with lyon. The app also enables the
-crate's `svg-backend` to emit Typst SVG, and rasterizes that SVG at 300 dpi with
-`resvg` for PNG export. A `release-size` build of the crate's renderer-only CLI
-is below 10 MiB; the application binary remains larger because it also contains
-the calculator, SVG/PNG export and egui shell. The crate bundles the STIX math
-face instead of Typst's ~9 MB New Computer Modern font set. The web bundle is
-~21 MB wasm (~6.6 MB Brotli). On wasm the renderer is created lazily on the
-first preview, so its ~8 MB of linear memory is not reserved until the app
-actually renders.
+layout frames and tessellates glyph outlines with lyon. The same vector scene
+drives the `render_svg` and `render_png` exports; PNG is rasterized at 300 dpi
+inside the crate. A `release-size` build of the crate's renderer-only CLI is
+~5.6 MiB; the application binary remains larger because it also contains
+the calculator and egui shell. The crate bundles the STIX math face instead of
+Typst's ~9 MB New Computer Modern font set. The web bundle is ~15 MB wasm
+(~4.7 MB Brotli). On wasm the renderer is created lazily on the first preview,
+so its ~8 MB of linear memory is not reserved until the app actually renders.
 
 The sections below are the original design and delivery plan. They still
 describe the goals and trade-offs, but recommendations such as "native-only"
@@ -54,7 +53,7 @@ Non-goals for the first iteration:
 Today the pipeline is:
 
 ```
-plain / Typst input
+plain / LaTeX / Typst input
         │
         ▼
   preprocessing + translation

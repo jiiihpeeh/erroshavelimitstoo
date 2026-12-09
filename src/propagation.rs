@@ -11,13 +11,44 @@ use symplex::base::assumptions::Assumption;
 use symplex::prelude::*;
 
 /// The syntax used for the equation input.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum InputSyntax {
     /// The original app's plain notation: `rho=m_i/V_gamma`, `x**2`, `log(6)`.
     #[default]
     Plain,
+    /// LaTeX math, with or without `$...$`, `\[...\]` or an equation environment.
+    Latex,
     /// Typst math, with or without surrounding `$...$`.
     Typst,
+}
+
+impl InputSyntax {
+    /// Every input syntax, in the order shown by the syntax switch.
+    pub const ALL: [Self; 3] = [Self::Plain, Self::Latex, Self::Typst];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Plain => "Plain",
+            Self::Latex => "LaTeX",
+            Self::Typst => "Typst",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Plain => "x**2, sqrt(x), log(x), pi",
+            Self::Latex => r"\frac{a}{b}, \sqrt{x}, x^2, \rho",
+            Self::Typst => "frac(a,b), root(n,x), arcsin(x), x^2",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Plain => 0,
+            Self::Latex => 1,
+            Self::Typst => 2,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -175,10 +206,14 @@ pub fn parse(input: &str, syntax: InputSyntax) -> Result<ParsedEquation, String>
         return Err("enter an equation first".to_string());
     }
 
-    // Typst users often paste just the `$...$` block.  Do that even when the
-    // selector is still on "Plain" so paste-and-go works.
-    let looks_typst = raw.starts_with('$') || raw.contains("frac(") || raw.contains("sqrt[");
-    let syntax = if looks_typst {
+    // Recognize pasted LaTeX and Typst even when the switch is on another
+    // syntax, so paste-and-go works.
+    let looks_latex = has_latex_command(raw);
+    let looks_typst =
+        !looks_latex && (raw.starts_with('$') || raw.contains("frac(") || raw.contains("sqrt["));
+    let syntax = if looks_latex {
+        InputSyntax::Latex
+    } else if looks_typst {
         InputSyntax::Typst
     } else {
         syntax
@@ -267,8 +302,9 @@ pub fn parse(input: &str, syntax: InputSyntax) -> Result<ParsedEquation, String>
 
 fn split_equation(input: &str, syntax: InputSyntax) -> Result<(Option<String>, String), String> {
     let input = match syntax {
-        InputSyntax::Typst => typst_extract_math(input),
         InputSyntax::Plain => input.to_string(),
+        InputSyntax::Latex => latex_extract_math(input),
+        InputSyntax::Typst => typst_extract_math(input),
     };
     match input.split_once('=') {
         Some((left, right)) => {
@@ -284,6 +320,163 @@ fn split_equation(input: &str, syntax: InputSyntax) -> Result<(Option<String>, S
         }
         None => Ok((None, input.trim().to_string())),
     }
+}
+
+/// True when the text contains a LaTeX command such as `\frac` or `\rho`.
+fn has_latex_command(input: &str) -> bool {
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+    while i + 1 < chars.len() {
+        if chars[i] == '\\' {
+            let next = chars[i + 1];
+            if next.is_ascii_alphabetic() || matches!(next, '[' | '(') {
+                return true;
+            }
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+/// Extract the math from `$...$`, `$$...$$`, `\[...\]`, `\(...\)` or an
+/// `equation`-style environment.
+fn latex_extract_math(input: &str) -> String {
+    let trimmed = input.trim();
+    let inner = strip_pair(trimmed, "$$", "$$")
+        .or_else(|| strip_pair(trimmed, r"\[", r"\]"))
+        .or_else(|| strip_pair(trimmed, r"\(", r"\)"))
+        .or_else(|| strip_pair(trimmed, "$", "$"))
+        .unwrap_or(trimmed);
+    let inner = strip_latex_environment(inner.trim());
+    strip_latex_decorations(&inner)
+}
+
+fn strip_pair<'a>(input: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    input.strip_prefix(open)?.strip_suffix(close)
+}
+
+fn strip_latex_environment(input: &str) -> String {
+    let Some(rest) = input.strip_prefix("\\begin{") else {
+        return input.to_string();
+    };
+    let Some(name_end) = rest.find('}') else {
+        return input.to_string();
+    };
+    let env = &rest[..name_end];
+    let end_marker = format!("\\end{{{env}}}");
+    let Some(end) = input.rfind(&end_marker) else {
+        return input.to_string();
+    };
+    input["\\begin{".len() + env.len() + 1..end]
+        .trim()
+        .to_string()
+}
+
+/// Turn LaTeX into the plain notation understood by `symplex`.
+fn latex_to_plain(source: &str) -> Result<String, String> {
+    let source = normalize_latex(source);
+    let typst = crate::export::latex_to_typst(&source)?;
+    let typst = typst.replace("\\/", "/");
+    typst_to_plain(&typst)
+}
+
+/// Remove wrappers that only affect LaTeX presentation, so the converter sees
+/// the same identifiers the symbolic engine will use.
+fn normalize_latex(input: &str) -> String {
+    let input = unwrap_latex_formatting(input);
+    strip_latex_decorations(&input)
+}
+
+fn unwrap_latex_formatting(input: &str) -> String {
+    const COMMANDS: &[&str] = &[
+        "mathrm",
+        "text",
+        "operatorname",
+        "mathit",
+        "mathbf",
+        "mathsf",
+        "mathtt",
+    ];
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '\\' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut j = i + 1;
+        while j < chars.len() && chars[j].is_ascii_alphabetic() {
+            j += 1;
+        }
+        let name: String = chars[start + 1..j].iter().collect();
+        if COMMANDS.contains(&name.as_str()) {
+            let mut k = j;
+            while k < chars.len() && chars[k].is_whitespace() {
+                k += 1;
+            }
+            if k < chars.len() && chars[k] == '{' {
+                if let Some(end) = matching_delimiter(&chars, k, '{', '}') {
+                    out.extend(&chars[k + 1..end]);
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        out.extend(&chars[start..j]);
+        i = j;
+    }
+    out
+}
+
+fn strip_latex_decorations(input: &str) -> String {
+    const COMMANDS: &[&str] = &[
+        "displaystyle",
+        "textstyle",
+        "scriptstyle",
+        "scriptscriptstyle",
+        "limits",
+        "nolimits",
+    ];
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '\\' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut j = i + 1;
+        while j < chars.len() && chars[j].is_ascii_alphabetic() {
+            j += 1;
+        }
+        let name: String = chars[start + 1..j].iter().collect();
+        if COMMANDS.contains(&name.as_str()) {
+            i = j;
+            continue;
+        }
+        if matches!(name.as_str(), "label" | "tag") {
+            let mut k = j;
+            while k < chars.len() && chars[k].is_whitespace() {
+                k += 1;
+            }
+            if k < chars.len() && chars[k] == '{' {
+                if let Some(end) = matching_delimiter(&chars, k, '{', '}') {
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        out.extend(&chars[start..j]);
+        i = j;
+    }
+    out
 }
 
 /// Pull the first `$...$` block out of a Typst snippet and drop comments.
@@ -321,6 +514,7 @@ fn preprocess(
 ) -> Result<String, String> {
     let source = match syntax {
         InputSyntax::Plain => source.to_string(),
+        InputSyntax::Latex => latex_to_plain(source)?,
         InputSyntax::Typst => typst_to_plain(source)?,
     };
 
@@ -432,7 +626,9 @@ fn typst_to_plain(source: &str) -> Result<String, String> {
     }
     s = unquoted;
 
-    // Typst operators and constants.
+    // Typst operators and constants. `tex2typst` spells `\cdot` as `dot.op`
+    // to distinguish it from the accent, so fold that spelling first.
+    s = s.replace("dot.op", "dot");
     s = replace_word(&s, "dot", "*");
     s = replace_word(&s, "times", "*");
     s = replace_word(&s, "ast", "*");
@@ -442,12 +638,15 @@ fn typst_to_plain(source: &str) -> Result<String, String> {
         .replace("\\,", " ")
         .replace("\\;", " ")
         .replace("\\ ", " ");
+    s = compact_decimal_points(&s);
 
     // `frac(a, b)`, `root(n, x)`, and the inverse-trig spellings.
     s = rewrite_typst_calls(&s)?;
 
     // Typst allows `x_(i+1)`; the background parser requires a simple name.
-    if let Some(pos) = s.find("_(") {
+    // `tex2typst` also writes multi-letter subscripts as `_(r e l)`, so
+    // compact spaces before checking whether the subscript is a simple name.
+    while let Some(pos) = s.find("_(") {
         let mut depth = 0usize;
         let mut end = None;
         for (offset, ch) in s[pos + 1..].char_indices() {
@@ -463,20 +662,59 @@ fn typst_to_plain(source: &str) -> Result<String, String> {
                 _ => {}
             }
         }
-        if let Some(end) = end {
-            let inside = &s[pos + 2..end];
-            if inside.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                s.replace_range(pos..=end, &format!("_{inside}"));
-            } else {
-                return Err(
-                    "Typst subscripts with expressions are not supported; use a simple name such as x_i"
-                        .to_string(),
-                );
-            }
+        let Some(end) = end else {
+            return Err("unclosed Typst subscript; use a simple name such as x_i".to_string());
+        };
+        let inside: String = s[pos + 2..end]
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .collect();
+        if !inside.is_empty() && inside.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            s.replace_range(pos..=end, &format!("_{inside}"));
+        } else {
+            return Err(
+                "Typst subscripts with expressions are not supported; use a simple name such as x_i"
+                    .to_string(),
+            );
         }
     }
 
     Ok(s)
+}
+
+/// `tex2typst` writes decimals as `8 . 09`; remove whitespace around the dot
+/// when it sits between digits.
+fn compact_decimal_points(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if !chars[i].is_ascii_digit() {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+
+        out.push(chars[i]);
+        i += 1;
+        let spaces_start = i;
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        if i < chars.len() && chars[i] == '.' {
+            let mut next = i + 1;
+            while next < chars.len() && chars[next].is_whitespace() {
+                next += 1;
+            }
+            if next < chars.len() && chars[next].is_ascii_digit() {
+                out.push('.');
+                i = next;
+                continue;
+            }
+        }
+        out.extend(&chars[spaces_start..i]);
+    }
+    out
 }
 
 fn replace_word(input: &str, word: &str, replacement: &str) -> String {
@@ -556,17 +794,24 @@ fn rewrite_typst_calls(input: &str) -> Result<String, String> {
 }
 
 fn matching_paren(chars: &[char], open: usize) -> Option<usize> {
+    matching_delimiter(chars, open, '(', ')')
+}
+
+fn matching_delimiter(
+    chars: &[char],
+    open: usize,
+    open_char: char,
+    close_char: char,
+) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, ch) in chars[open..].iter().enumerate() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(open + offset);
-                }
+        if *ch == open_char {
+            depth += 1;
+        } else if *ch == close_char {
+            depth -= 1;
+            if depth == 0 {
+                return Some(open + offset);
             }
-            _ => {}
         }
     }
     None
@@ -733,7 +978,7 @@ mod tests {
         ]);
         let result = parsed.calculate(&values).unwrap();
         assert!((result.value - 20000.0).abs() < 1e-9);
-        assert!((result.error - 1004.987_562_117_208_8).abs() < 1e-6);
+        assert!((result.error - 1_004.987_562_117_208_8).abs() < 1e-6);
     }
 
     #[test]
@@ -761,6 +1006,64 @@ mod tests {
     }
 
     #[test]
+    fn latex_delimiters_and_frac() {
+        let parsed = parse(r"\rho = \frac{m_i}{V_\gamma}", InputSyntax::Latex).unwrap();
+        assert_eq!(parsed.syntax, InputSyntax::Latex);
+        assert_eq!(parsed.prefix_latex.as_deref(), Some("\\rho"));
+        assert!(parsed.equation_latex.contains("V_{\\gamma}"));
+        assert!(parsed.symbols.iter().any(|s| s.name == "m_i"));
+        assert!(parsed.symbols.iter().any(|s| s.name == "V_gamma"));
+    }
+
+    #[test]
+    fn latex_is_detected_automatically() {
+        let parsed = parse(r"$\rho = \frac{m_i}{V_\gamma}$", InputSyntax::Plain).unwrap();
+        assert_eq!(parsed.syntax, InputSyntax::Latex);
+        assert_eq!(parsed.prefix_latex.as_deref(), Some("\\rho"));
+
+        let parsed = parse(
+            "\\begin{equation}\n\\rho = \\frac{m_i}{V_\\gamma}\n\\end{equation}",
+            InputSyntax::Plain,
+        )
+        .unwrap();
+        assert_eq!(parsed.syntax, InputSyntax::Latex);
+        assert!(parsed.equation_latex.contains("V_{\\gamma}"));
+    }
+
+    #[test]
+    fn latex_scientific_notation_and_functions() {
+        let parsed = parse(
+            r"s = \frac{\sqrt{k_\lambda} + \exp(-p) + \ln(6)}{\pi} + 8.09 \cdot 10^{32}",
+            InputSyntax::Latex,
+        )
+        .unwrap();
+        assert_eq!(parsed.syntax, InputSyntax::Latex);
+        assert!(parsed.symbols.iter().any(|s| s.name == "k_lambda"));
+        assert!(parsed.symbols.iter().any(|s| s.name == "p"));
+    }
+
+    #[test]
+    fn automatic_detection_keeps_plain_and_typst() {
+        let plain = parse("rho=m_i/V_gamma", InputSyntax::Plain).unwrap();
+        assert_eq!(plain.syntax, InputSyntax::Plain);
+
+        let typst = parse("$ rho = frac(m_i, V_gamma) $", InputSyntax::Plain).unwrap();
+        assert_eq!(typst.syntax, InputSyntax::Typst);
+    }
+
+    #[test]
+    fn latex_mathrm_and_sqrt() {
+        let parsed = parse(
+            r"E_{\mathrm{rel}} = \sqrt{(m_0 c^2)^2 + (p c)^2}",
+            InputSyntax::Latex,
+        )
+        .unwrap();
+        assert_eq!(parsed.prefix_latex.as_deref(), Some("E_{rel}"));
+        assert!(parsed.symbols.iter().any(|s| s.name == "m_0"));
+        assert!(parsed.symbols.iter().any(|s| s.name == "p"));
+    }
+
+    #[test]
     fn pi_is_a_constant() {
         let parsed = parse("T=2*pi*sqrt(l/g)", InputSyntax::Plain).unwrap();
         assert!(parsed.symbols.iter().all(|s| s.name != "pi"));
@@ -778,6 +1081,11 @@ mod tests {
             (
                 "s=(sqrt(k_lambda) +exp(-p)+log(6))/(pi) + 8.09e32",
                 InputSyntax::Plain,
+            ),
+            (r"\rho = \frac{m_i}{V_\gamma}", InputSyntax::Latex),
+            (
+                r"E_{\mathrm{rel}} = \sqrt{(m_0 c^2)^2 + (p c)^2}",
+                InputSyntax::Latex,
             ),
             ("$ rho = m_i / V_gamma $", InputSyntax::Typst),
             (

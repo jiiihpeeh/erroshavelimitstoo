@@ -3,22 +3,21 @@
 //! This is a thin adapter around the [`typst_equations_egui`] crate. Typst
 //! lays out the math and the crate converts the result into vector egui
 //! meshes, so no browser, SVG rasterization or external Typst binary is
-//! involved in the preview. SVG output comes from the same Typst layout; PNG
-//! output rasterizes that SVG at 300 dpi.
+//! involved in the preview. SVG and PNG exports come from the same vector
+//! scene; the crate rasterizes PNG at 300 dpi.
 
 use std::collections::HashMap;
 
 use eframe::egui;
-use egui::{Response, Ui};
-use resvg::{tiny_skia, usvg};
-use typst_equations_egui::{RenderOptions, RenderedMath, TypstRenderer};
+use egui::{Color32, Response, Ui};
+use typst_equations_egui::{PngOptions, RenderOptions, RenderedMath, TypstRenderer};
 
 use crate::export;
 
-/// Typst's SVG output uses 96-dpi CSS pixels.
-const SVG_DPI: f32 = 96.0;
 /// PNG export resolution.
 const PNG_DPI: f32 = 300.0;
+/// egui points are 1/72 inch.
+const POINTS_PER_INCH: f32 = 72.0;
 
 pub struct TypstMathView {
     renderer: Result<TypstRenderer, String>,
@@ -113,23 +112,16 @@ impl TypstMathView {
 
     /// Render a formula to a white-background PNG at 300 dpi.
     pub fn png(&mut self, latex: &str, size: u32, display: bool) -> Result<Vec<u8>, String> {
-        let svg = self.svg(latex, size, display)?;
-        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default())
-            .map_err(|error| format!("could not parse the Typst SVG: {error}"))?;
-        let scale = PNG_DPI / SVG_DPI;
-        let width = (tree.size().width() * scale).ceil().max(1.0) as u32;
-        let height = (tree.size().height() * scale).ceil().max(1.0) as u32;
-        let mut pixmap = tiny_skia::Pixmap::new(width, height)
-            .ok_or_else(|| "could not allocate the PNG image".to_string())?;
-        pixmap.fill(tiny_skia::Color::WHITE);
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::from_scale(scale, scale),
-            &mut pixmap.as_mut(),
-        );
-        pixmap
-            .encode_png()
-            .map_err(|error| format!("could not encode the PNG image: {error}"))
+        let math = self.typst_math(latex)?;
+        let renderer = self.renderer.as_ref().map_err(Clone::clone)?;
+        let png = PngOptions {
+            scale: PNG_DPI / POINTS_PER_INCH,
+            background: Some(Color32::WHITE),
+        };
+        renderer
+            .render_png(&math, &Self::options(size, display), &png)
+            .map(|image| image.data)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -150,6 +142,11 @@ mod tests {
             (
                 "s=(sqrt(k_lambda) +exp(-p)+log(6))/(pi) + 8.09e32",
                 InputSyntax::Plain,
+            ),
+            (r"\rho = \frac{m_i}{V_\gamma}", InputSyntax::Latex),
+            (
+                r"E_{\mathrm{rel}} = \sqrt{(m_0 c^2)^2 + (p c)^2}",
+                InputSyntax::Latex,
             ),
             ("$ rho = m_i / V_gamma $", InputSyntax::Typst),
             (

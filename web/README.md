@@ -13,9 +13,9 @@ The release wasm is built with a separate `wasm-release` profile
 (`opt-level = "z"`, fat LTO, one codegen unit, `panic = "abort"`) and then run
 through Binaryen:
 
-- raw wasm: ~21 MB
-- Brotli: ~6.6 MB (served automatically by `web/serve.py`)
-- gzip: ~8.5 MB
+- raw wasm: ~15 MB
+- Brotli: ~4.7 MB (served automatically by `web/serve.py`)
+- gzip: ~6.1 MB
 
 `web/build.sh` writes pre-compressed `.wasm.br` and `.wasm.gz` next to the wasm
 and falls back cleanly if `wasm-opt`, `brotli` or `gzip` are not installed.

@@ -2,7 +2,7 @@
 
 Status: the crate is now published from Git as
 [`typst-equations-egui`](https://github.com/jiiihpeeh/typst-equations-egui).
-This application uses release `v0.2.1` unconditionally for preview, SVG and
+This application uses release `v0.4.2` unconditionally for preview, SVG and
 PNG rendering; `src/typstview.rs` is a thin adapter over `TypstRenderer`. The
 crate is still not published to crates.io. This document is kept as the original
 design plan; the shipped API and pipeline are summarized in the crate README.
@@ -194,7 +194,7 @@ stix = []
 
 Do not enable wasm by default. Document the measured size:
 
-- current full app + Typst wasm: ~30 MB optimized, ~8.7 MB Brotli
+- current full app + Typst wasm: ~15 MB optimized, ~4.7 MB Brotli
 - a standalone renderer should be smaller because Symplex and the app shell
   are not included, but that must be measured.
 
@@ -307,7 +307,7 @@ text to prove the baseline/size behavior.
 
 - Build for `wasm32-unknown-unknown`.
 - Measure standalone size (expected smaller than the full app's current
-  ~30 MB optimized / ~8.7 MB Brotli Typst build).
+  ~15 MB optimized / ~4.7 MB Brotli Typst build).
 - Document memory/compile-time results in the browser.
 - Do not block the native crate on wasm.
 
@@ -352,5 +352,5 @@ Start as a **separate repository** named `typst-equations-egui`, copy the
 current `typstview.rs` pipeline, and publish `0.1.0` as an explicitly
 experimental math-only renderer. Keep this application on a pinned git revision
 of the crate until the API settles. Treat wasm as a measurement exercise after
-the native API and test corpus are stable. This application now uses `v0.2.1`
+the native API and test corpus are stable. This application now uses `v0.4.2`
 for all preview, SVG and PNG rendering.

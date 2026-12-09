@@ -10,9 +10,9 @@ The whole numerical and rendering pipeline now runs in-process:
 | UI | React + Chakra + Tauri web view | `egui` / `eframe` |
 | Symbolic math | SymPy in Pyodide or system Python | `symplex` |
 | Math typesetting | KaTeX / MathJax | Typst via `typst-equations-egui` (vector egui meshes) |
-| Image output | Nim + Pixie (SVG → PNG) | Typst SVG, rasterized to PNG with `resvg` |
+| Image output | Nim + Pixie (SVG → PNG) | Typst SVG, with built-in PNG rasterization |
 | Clipboard image | `wl-copy` / `xclip` shell-outs | `arboard` |
-| Equation input | plain SymPy notation | plain notation **and Typst math** |
+| Equation input | plain SymPy notation | plain notation, **LaTeX math** and **Typst math** |
 | Export | LaTeX, PDF via XeLaTeX | LaTeX, Typst, SVG, PNG, PDF via XeLaTeX/LuaLaTeX/PDFLaTeX/Typst |
 
 There is no Python interpreter, no JavaScript math renderer, no web view, no
@@ -49,29 +49,35 @@ Measured Linux x86-64 sizes before and after UPX `--best --lzma`:
 
 | Build | before UPX | after UPX |
 |---|---:|---:|
-| default (`release`) | ~46 MB | ~14 MB |
-| `release-size` | ~26 MB | ~8.7 MB |
+| default (`release`) | ~36 MB | ~10.5 MB |
+| `release-size` | ~20 MB | ~6.7 MB |
 
-The renderer uses `typst-equations-egui` v0.2.1 for Typst layout and SVG
-output, with `resvg` for PNG export. `release-size` uses `opt-level = "z"`, fat
-LTO, one codegen unit and `panic = "abort"`. It trades some CPU speed for size;
-use the default release profile when speed matters. UPX is a distribution
-convenience for Linux, not a substitute for the source size: avoid it for
-signed Windows/macOS builds, and expect occasional antivirus false positives.
-The web build does not use UPX; its transfer size is the Brotli-compressed wasm
-(~6.6 MB) served by `web/serve.py`.
+The renderer uses `typst-equations-egui` v0.4.2 for Typst layout,
+SVG output and PNG export. `release-size` uses `opt-level = "z"`, fat LTO, one
+codegen unit and `panic = "abort"`. It trades some CPU speed for size; use the
+default release profile when speed matters. UPX is a distribution convenience
+for Linux, not a substitute for the source size: avoid it for signed
+Windows/macOS builds, and expect occasional antivirus false positives. The web
+build does not use UPX; its transfer size is the Brotli-compressed wasm
+(~4.7 MB) served by `web/serve.py`.
 
 ## Features
 
 - Symbolic differentiation and error propagation:
   `δf = sqrt(Σ (∂f/∂xᵢ · δxᵢ)²)`
 - Plain notation: `rho=m_i/V_gamma`, `x**2`, `sqrt(x)`, `log(x)`, `pi`
+- LaTeX math input, with or without `$...$`, `\[...\]` or an equation environment:
+  `\rho = \frac{m_i}{V_\gamma}`
 - Typst math input, with or without the `$...$` delimiters:
   `$ rho = m_i / V_gamma $`
   - `frac(a, b)`, `root(n, x)`, `abs(x)`, `arcsin(x)`, `x^2`, `E_"rel"`
   - Typst-style `dot`, `times`, `div`, `infinity`
   - Typst `log(x)` / `log(x, base)` keep their base-10/general-base meaning
   - `pi` and `e` are constants
+- Input syntax switch with automatic detection of pasted LaTeX and Typst;
+  delimiters are optional when LaTeX or Typst is selected
+- Examples menu follows the selected input syntax and inserts the translated form
+- Theme, input syntax and the last equation are remembered between sessions
 - Basic, Simplified, Parts and Construction views
 - Native **vector** equation rendering in the UI (Typst layout → egui meshes —
   equations are never rasterized for display)
@@ -79,7 +85,7 @@ The web build does not use UPX; its transfer size is the Brotli-compressed wasm
   4× MSAA anti-aliased
 - SVG export is a true vector document from Typst (`<path>` outlines, no
   embedded raster image)
-- PNG export at 300 dpi, rasterized from the Typst SVG
+- PNG export at 300 dpi from the same vector scene
 - Values and uncertainties are treated as non-negative physical quantities,
   matching the positive-symbol assumptions used by the symbolic engine
 - Copy/save a full LaTeX document, a full Typst document, or the current
@@ -87,7 +93,17 @@ The web build does not use UPX; its transfer size is the Brotli-compressed wasm
 - PNG image copy to the system clipboard
 - Light/dark theme, live resizing, formulas shrink to fit
 
-## Typst examples
+## Input examples
+
+LaTeX:
+
+```latex
+\rho = \frac{m_i}{V_\gamma}
+E_{\mathrm{rel}} = \sqrt{(m_0 c^2)^2 + (p c)^2}
+s = \frac{\sqrt{k_\lambda} + \exp(-p) + \ln(6)}{\pi} + 8.09 \cdot 10^{32}
+```
+
+Typst:
 
 ```typst
 $ rho = m_i / V_gamma $
@@ -95,8 +111,8 @@ $ E_"rel" = sqrt((m_0 c^2)^2 + (p c)^2) $
 $ s = (sqrt(k_lambda) + exp(-p) + ln(6)) / pi + 8.09e32 $
 ```
 
-The Typst source is translated to the symbolic engine's notation. The preview
-is typeset with Typst, so it remains vector and crisp at any zoom level.
+Both sources are translated to the symbolic engine's notation. The preview is
+typeset with Typst, so it remains vector and crisp at any zoom level.
 
 ## Typst-native rendering
 
@@ -110,17 +126,16 @@ cargo run --release
 
 The backend is a thin adapter over
 [`typst-equations-egui`](https://github.com/jiiihpeeh/typst-equations-egui)
-v0.2.1. The crate compiles one Typst equation and walks the resulting layout
+v0.4.2. The crate compiles one Typst equation and walks the resulting layout
 into egui triangle meshes directly, using its bundled STIX math face. SVG
-exports come from the same Typst layout; PNG exports rasterize that SVG at
-300 dpi with `resvg`. No browser, external Typst binary or raster preview is
-involved.
+exports write those same vector paths; PNG exports rasterize the scene at
+300 dpi. No browser, external Typst binary or raster preview is involved.
 
 The old `latex-rust` renderer has been removed. If a formula cannot be
 converted or compiled, the error is shown in the input row and in place of the
 formula. LaTeX and Typst document exports are still available as text formats.
 
-The wasm module is ~21 MB uncompressed and ~6.6 MB over Brotli. The renderer is
+The wasm module is ~15 MB uncompressed and ~4.7 MB over Brotli. The renderer is
 created lazily on the first render, so its runtime memory cost is paid only when
 the app actually renders. See
 [`docs/typst-native-preview.md`](docs/typst-native-preview.md) for the design
@@ -133,7 +148,7 @@ standalone renderer crate plan.
 The same app compiles to WebAssembly with the `glow`/WebGL backend.
 
 ```sh
-./web/build.sh            # Typst preview + SVG/PNG export; ~6.6 MB Brotli
+./web/build.sh            # Typst preview + SVG/PNG export; ~4.7 MB Brotli
 python3 web/serve.py
 # open http://localhost:8080
 ```

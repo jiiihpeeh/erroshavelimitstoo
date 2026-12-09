@@ -12,34 +12,76 @@ use crate::export;
 use crate::preview::Preview;
 use crate::propagation::{self, CalcResult, InputSyntax, ParsedEquation, SymbolDef};
 
-const EXAMPLES: &[(&str, &str, InputSyntax)] = &[
-    ("rho = m_i / V_gamma", "rho=m_i/V_gamma", InputSyntax::Plain),
-    ("y = x^2 + l_mu", "y=x**2+l_mu", InputSyntax::Plain),
-    (
-        "E_rel = sqrt((m_0 c^2)^2 + (p c)^2)",
-        "E_rel=sqrt((m_0 *c**2)**2+(p*c)**2)",
-        InputSyntax::Plain,
-    ),
-    (
-        "nu = beta / (m_alpha - r)",
-        "nu=beta/(m_alpha -r)",
-        InputSyntax::Plain,
-    ),
-    (
-        "s = (sqrt(k_lambda) + exp(-p) + log(6)) / pi + 8.09e32",
-        "s=(sqrt(k_lambda) +exp(-p)+log(6))/(pi) + 8.09e32",
-        InputSyntax::Plain,
-    ),
-    (
-        "Typst: rho = m_i / V_gamma",
-        "$ rho = m_i / V_gamma $",
-        InputSyntax::Typst,
-    ),
-    (
-        "Typst: E_rel = sqrt((m_0 c^2)^2 + (p c)^2)",
-        "$ E_\"rel\" = sqrt((m_0 c^2)^2 + (p c)^2) $",
-        InputSyntax::Typst,
-    ),
+const THEME_ANIMATION_SECS: f32 = 0.45;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Settings {
+    dark: bool,
+    syntax: InputSyntax,
+    input: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dark: true,
+            syntax: InputSyntax::Plain,
+            input: default_input(InputSyntax::Plain).to_string(),
+        }
+    }
+}
+
+fn default_input(syntax: InputSyntax) -> &'static str {
+    match syntax {
+        InputSyntax::Plain => "rho=m_i/V_gamma",
+        InputSyntax::Latex => r"\rho = \frac{m_i}{V_\gamma}",
+        InputSyntax::Typst => "rho = m_i / V_gamma",
+    }
+}
+
+struct Example {
+    plain: &'static str,
+    latex: &'static str,
+    typst: &'static str,
+}
+
+impl Example {
+    fn source(&self, syntax: InputSyntax) -> &'static str {
+        match syntax {
+            InputSyntax::Plain => self.plain,
+            InputSyntax::Latex => self.latex,
+            InputSyntax::Typst => self.typst,
+        }
+    }
+}
+
+const EXAMPLES: &[Example] = &[
+    Example {
+        plain: "rho=m_i/V_gamma",
+        latex: r"\rho = \frac{m_i}{V_\gamma}",
+        typst: "rho = m_i / V_gamma",
+    },
+    Example {
+        plain: "y=x**2+l_mu",
+        latex: r"y = x^2 + l_\mu",
+        typst: "y = x^2 + l_mu",
+    },
+    Example {
+        plain: "E_rel=sqrt((m_0 *c**2)**2+(p*c)**2)",
+        latex: r"E_{\mathrm{rel}} = \sqrt{(m_0 c^2)^2 + (p c)^2}",
+        typst: r#"E_"rel" = sqrt((m_0 c^2)^2 + (p c)^2)"#,
+    },
+    Example {
+        plain: "nu=beta/(m_alpha -r)",
+        latex: r"\nu = \frac{\beta}{m_\alpha - r}",
+        typst: "nu = beta / (m_alpha - r)",
+    },
+    Example {
+        plain: "s=(sqrt(k_lambda) +exp(-p)+log(6))/(pi) + 8.09e32",
+        latex: r"s = \frac{\sqrt{k_\lambda} + \exp(-p) + \ln(6)}{\pi} + 8.09 \cdot 10^{32}",
+        typst: "s = (sqrt(k_lambda) + exp(-p) + log(6)) / pi + 8.09e32",
+    },
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,8 +148,6 @@ struct Palette {
     examples: Color32,
     examples_hover: Color32,
     examples_text: Color32,
-    blue: Color32,
-    blue_hover: Color32,
     input_panel: Color32,
     input_bg: Color32,
     row_even: Color32,
@@ -138,8 +178,6 @@ impl Palette {
                 examples: Color32::from_rgb(183, 121, 31),
                 examples_hover: Color32::from_rgb(214, 158, 46),
                 examples_text: Color32::from_rgb(255, 255, 240),
-                blue: Color32::from_rgb(49, 130, 206),
-                blue_hover: Color32::from_rgb(66, 153, 225),
                 input_panel: Color32::from_rgb(26, 39, 51),
                 input_bg: Color32::from_rgb(23, 25, 35),
                 row_even: Color32::from_rgb(30, 37, 48),
@@ -167,8 +205,6 @@ impl Palette {
                 examples: Color32::from_rgb(250, 240, 137),
                 examples_hover: Color32::from_rgb(246, 224, 94),
                 examples_text: Color32::from_rgb(116, 66, 16),
-                blue: Color32::from_rgb(66, 153, 225),
-                blue_hover: Color32::from_rgb(49, 130, 206),
                 input_panel: Color32::from_rgb(235, 248, 255),
                 input_bg: Color32::WHITE,
                 row_even: Color32::from_rgb(247, 250, 252),
@@ -178,6 +214,38 @@ impl Palette {
                 ok: Color32::from_rgb(47, 133, 90),
                 error: Color32::from_rgb(197, 48, 48),
             }
+        }
+    }
+
+    fn for_theme_mix(mix: f32) -> Self {
+        let light = Self::for_theme(false);
+        let dark = Self::for_theme(true);
+        let blend = |a: Color32, b: Color32| a.lerp_to_gamma(b, mix);
+        Self {
+            panel: blend(light.panel, dark.panel),
+            card: blend(light.card, dark.card),
+            border: blend(light.border, dark.border),
+            text: blend(light.text, dark.text),
+            muted: blend(light.muted, dark.muted),
+            accent: blend(light.accent, dark.accent),
+            button: blend(light.button, dark.button),
+            button_hover: blend(light.button_hover, dark.button_hover),
+            parse: blend(light.parse, dark.parse),
+            parse_hover: blend(light.parse_hover, dark.parse_hover),
+            clear: blend(light.clear, dark.clear),
+            clear_hover: blend(light.clear_hover, dark.clear_hover),
+            clear_text: blend(light.clear_text, dark.clear_text),
+            examples: blend(light.examples, dark.examples),
+            examples_hover: blend(light.examples_hover, dark.examples_hover),
+            examples_text: blend(light.examples_text, dark.examples_text),
+            input_panel: blend(light.input_panel, dark.input_panel),
+            input_bg: blend(light.input_bg, dark.input_bg),
+            row_even: blend(light.row_even, dark.row_even),
+            result_bg: blend(light.result_bg, dark.result_bg),
+            result_border: blend(light.result_border, dark.result_border),
+            result_text: blend(light.result_text, dark.result_text),
+            ok: blend(light.ok, dark.ok),
+            error: blend(light.error, dark.error),
         }
     }
 }
@@ -192,6 +260,7 @@ pub struct ErrorApp {
     calc_error: Option<String>,
     tab: Tab,
     dark: bool,
+    theme_mix: f32,
     math: Preview,
     #[cfg(not(target_arch = "wasm32"))]
     clipboard: Option<arboard::Clipboard>,
@@ -201,16 +270,26 @@ pub struct ErrorApp {
 
 impl ErrorApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let settings = cc
+            .storage
+            .and_then(|storage| eframe::get_value::<Settings>(storage, "settings"))
+            .unwrap_or_default();
+        let input = if settings.input == default_input(InputSyntax::Plain) {
+            default_input(settings.syntax).to_string()
+        } else {
+            settings.input
+        };
         let mut app = Self {
-            input: "rho=m_i/V_gamma".to_string(),
-            syntax: InputSyntax::Plain,
+            input,
+            syntax: settings.syntax,
             parsed: None,
             parse_error: None,
             rows: Vec::new(),
             calc: None,
             calc_error: None,
             tab: Tab::Basic,
-            dark: true,
+            dark: settings.dark,
+            theme_mix: if settings.dark { 1.0 } else { 0.0 },
             math: Preview::new(),
             #[cfg(not(target_arch = "wasm32"))]
             clipboard: None,
@@ -223,12 +302,13 @@ impl ErrorApp {
     }
 
     fn palette(&self) -> Palette {
-        Palette::for_theme(self.dark)
+        Palette::for_theme_mix(self.theme_mix)
     }
 
     fn apply_theme(&self, ctx: &egui::Context) {
         let p = self.palette();
-        let mut visuals = if self.dark {
+        let dark_visuals = self.theme_mix >= 0.5;
+        let mut visuals = if dark_visuals {
             egui::Visuals::dark()
         } else {
             egui::Visuals::light()
@@ -259,7 +339,7 @@ impl ErrorApp {
         visuals.widgets.active.bg_fill = p.button_hover;
         visuals.widgets.open.weak_bg_fill = p.button;
         visuals.widgets.open.bg_fill = p.button;
-        let theme = if self.dark {
+        let theme = if dark_visuals {
             egui::Theme::Dark
         } else {
             egui::Theme::Light
@@ -391,6 +471,17 @@ impl ErrorApp {
     }
 
     fn frame_ui(&mut self, root: &mut egui::Ui, ctx: &egui::Context) {
+        let theme_mix = ctx.animate_bool_with_time_and_easing(
+            egui::Id::new("theme-blend"),
+            self.dark,
+            THEME_ANIMATION_SECS,
+            egui::emath::easing::cubic_in_out,
+        );
+        if (theme_mix - self.theme_mix).abs() > 0.001 {
+            self.theme_mix = theme_mix;
+            self.apply_theme(ctx);
+        }
+
         let command_enter =
             ctx.input(|input| input.modifiers.command && input.key_pressed(Key::Enter));
         if command_enter {
@@ -423,16 +514,19 @@ impl ErrorApp {
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let label = if self.dark {
-                            "Light theme"
-                        } else {
-                            "Dark theme"
-                        };
-                        if color_button(ui, label, p.blue, p.blue_hover, Color32::WHITE, 0.0)
-                            .clicked()
-                        {
+                        let response = theme_switch(ui, self.dark, self.theme_mix, p.accent)
+                            .on_hover_text(if self.dark {
+                                "Switch to light mode"
+                            } else {
+                                "Switch to dark mode"
+                            });
+                        let activated = response.clicked()
+                            || (response.has_focus()
+                                && ctx.input(|input| {
+                                    input.key_pressed(Key::Space) || input.key_pressed(Key::Enter)
+                                }));
+                        if activated {
                             self.dark = !self.dark;
-                            self.apply_theme(ctx);
                             self.math.clear();
                         }
                     });
@@ -504,10 +598,7 @@ impl ErrorApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Insert an equation").strong().color(p.text));
                     let width = (ui.available_width() - 400.0).max(170.0);
-                    let hint = match self.syntax {
-                        InputSyntax::Plain => "rho=m_i/V_gamma",
-                        InputSyntax::Typst => "$ rho = m_i / V_gamma $",
-                    };
+                    let hint = default_input(self.syntax);
                     let response = styled_text_field(
                         ui,
                         &mut self.input,
@@ -541,9 +632,21 @@ impl ErrorApp {
                         330.0,
                         &p,
                         |ui| {
-                            for (label, equation, syntax) in EXAMPLES {
-                                if ui.button(*label).clicked() {
-                                    example = Some(((*equation).to_string(), *syntax));
+                            ui.set_max_width(430.0);
+                            ui.label(
+                                RichText::new(format!("{} examples", self.syntax.label()))
+                                    .small()
+                                    .strong()
+                                    .color(p.muted),
+                            );
+                            ui.separator();
+                            for item in EXAMPLES {
+                                let source = item.source(self.syntax);
+                                let button =
+                                    egui::Button::new(RichText::new(source).small().monospace())
+                                        .wrap();
+                                if ui.add(button).clicked() {
+                                    example = Some((source.to_string(), self.syntax));
                                     ui.close();
                                 }
                             }
@@ -553,13 +656,14 @@ impl ErrorApp {
 
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Syntax").small().color(p.muted));
-                    ui.selectable_value(&mut self.syntax, InputSyntax::Plain, "Plain");
-                    ui.selectable_value(&mut self.syntax, InputSyntax::Typst, "Typst");
+                    if let Some(syntax) = syntax_switch(ui, self.syntax, &p) {
+                        self.syntax = syntax;
+                    }
                     ui.label(
-                        RichText::new(match self.syntax {
-                            InputSyntax::Plain => "x**2, sqrt(x), log(x), pi",
-                            InputSyntax::Typst => "$...$ blocks, frac(a,b), arcsin(x), x^2",
-                        })
+                        RichText::new(format!(
+                            "{} · pasted LaTeX/Typst is auto-detected",
+                            self.syntax.hint()
+                        ))
                         .small()
                         .color(p.muted),
                     );
@@ -1009,24 +1113,24 @@ impl ErrorApp {
                             let response = math.show_inline(ui, &symbol.latex, 18);
                             ui.add_space((variable_width - response.rect.width()).max(8.0));
                             let value_valid = parse_number(&row.value).is_some_and(|v| v >= 0.0);
-                            let value_response =
-                                ui.add_sized(
-                                    [field_width, 30.0],
-                                    TextEdit::singleline(&mut row.value)
-                                        .text_color(if value_valid { p.text } else { p.error }),
-                                );
+                            let value_response = ui.add_sized(
+                                [field_width, 30.0],
+                                TextEdit::singleline(&mut row.value)
+                                    .vertical_align(Align::Center)
+                                    .text_color(if value_valid { p.text } else { p.error }),
+                            );
                             changed |= value_response.changed();
 
                             ui.add_space(pair_gap);
                             let response = math.show_inline(ui, &symbol.error_latex, 18);
                             ui.add_space((variable_width - response.rect.width()).max(8.0));
                             let error_valid = parse_number(&row.error).is_some_and(|e| e >= 0.0);
-                            let error_response =
-                                ui.add_sized(
-                                    [field_width, 30.0],
-                                    TextEdit::singleline(&mut row.error)
-                                        .text_color(if error_valid { p.text } else { p.error }),
-                                );
+                            let error_response = ui.add_sized(
+                                [field_width, 30.0],
+                                TextEdit::singleline(&mut row.error)
+                                    .vertical_align(Align::Center)
+                                    .text_color(if error_valid { p.text } else { p.error }),
+                            );
                             changed |= error_response.changed();
                         });
                     });
@@ -1121,6 +1225,18 @@ impl eframe::App for ErrorApp {
         let ctx = ui.ctx().clone();
         self.frame_ui(ui, &ctx);
     }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(
+            storage,
+            "settings",
+            &Settings {
+                dark: self.dark,
+                syntax: self.syntax,
+                input: self.input.clone(),
+            },
+        );
+    }
 }
 
 fn color_button(
@@ -1157,6 +1273,267 @@ fn color_button(
         )
     })
     .inner
+}
+
+fn syntax_switch(ui: &mut egui::Ui, syntax: InputSyntax, p: &Palette) -> Option<InputSyntax> {
+    let size = Vec2::new(216.0, 30.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::RadioGroup,
+            ui.is_enabled(),
+            "Input syntax",
+        )
+    });
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    let target = syntax.index() as f32;
+    let position = ui
+        .ctx()
+        .animate_value_with_time(response.id.with("thumb"), target, 0.18);
+    let radius = rect.height() * 0.5;
+    let pad = 3.0;
+    let segment_width = (rect.width() - pad * 2.0) / InputSyntax::ALL.len() as f32;
+    let thumb_height = rect.height() - pad * 2.0;
+    let segment_rect = |index: usize| {
+        egui::Rect::from_min_size(
+            egui::pos2(
+                rect.left() + pad + segment_width * index as f32,
+                rect.top() + pad,
+            ),
+            Vec2::new(segment_width, thumb_height),
+        )
+    };
+
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, p.input_bg);
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(if response.has_focus() { 2.0 } else { 1.0 }, {
+            if response.has_focus() {
+                p.accent
+            } else {
+                p.border
+            }
+        }),
+        egui::StrokeKind::Inside,
+    );
+
+    if let Some(pointer) = response.hover_pos() {
+        let hovered = (((pointer.x - rect.left() - pad) / segment_width).floor() as isize)
+            .clamp(0, InputSyntax::ALL.len() as isize - 1) as usize;
+        if hovered != syntax.index() {
+            painter.rect_filled(
+                segment_rect(hovered),
+                thumb_height * 0.5,
+                p.button_hover.gamma_multiply(0.6),
+            );
+        }
+    }
+
+    let thumb = egui::Rect::from_min_size(
+        egui::pos2(
+            rect.left() + pad + segment_width * position,
+            rect.top() + pad,
+        ),
+        Vec2::new(segment_width, thumb_height),
+    );
+    painter.rect_filled(thumb, thumb_height * 0.5, p.accent);
+
+    let active_text = if p.panel.r() < 128 {
+        p.panel
+    } else {
+        Color32::WHITE
+    };
+    let font = egui::FontId::proportional(10.5);
+    for (index, option) in InputSyntax::ALL.iter().enumerate() {
+        let color = if index == syntax.index() {
+            active_text
+        } else {
+            p.muted
+        };
+        painter.text(
+            egui::pos2(
+                rect.left() + pad + segment_width * (index as f32 + 0.5),
+                rect.center().y,
+            ),
+            egui::Align2::CENTER_CENTER,
+            option.label(),
+            font.clone(),
+            color,
+        );
+    }
+
+    let mut selected = None;
+    if response.clicked() {
+        if let Some(pointer) = response.interact_pointer_pos() {
+            let index = (((pointer.x - rect.left() - pad) / segment_width).floor() as isize)
+                .clamp(0, InputSyntax::ALL.len() as isize - 1) as usize;
+            selected = Some(InputSyntax::ALL[index]);
+        }
+    }
+    if response.has_focus() {
+        let (left, right, advance) = ui.input(|input| {
+            (
+                input.key_pressed(Key::ArrowLeft),
+                input.key_pressed(Key::ArrowRight),
+                input.key_pressed(Key::Space) || input.key_pressed(Key::Enter),
+            )
+        });
+        if left || right || advance {
+            let delta = if left { -1 } else { 1 };
+            let index = (syntax.index() as isize + delta)
+                .rem_euclid(InputSyntax::ALL.len() as isize) as usize;
+            selected = Some(InputSyntax::ALL[index]);
+        }
+    }
+
+    response.on_hover_text("Input syntax");
+    selected
+}
+
+fn theme_switch(ui: &mut egui::Ui, dark: bool, mix: f32, accent: Color32) -> Response {
+    let size = Vec2::new(96.0, 34.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            ui.is_enabled(),
+            dark,
+            "Dark mode",
+        )
+    });
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    let light = Palette::for_theme(false);
+    let dark_palette = Palette::for_theme(true);
+    let blend = |a: Color32, b: Color32| a.lerp_to_gamma(b, mix);
+
+    let track = blend(light.button, dark_palette.input_bg);
+    let border = blend(light.border, dark_palette.border);
+    let thumb = blend(Color32::WHITE, dark_palette.button_hover);
+    let label_color = if response.hovered() {
+        blend(light.text, dark_palette.text)
+    } else {
+        blend(light.muted, dark_palette.muted)
+    };
+    let icon_color = blend(light.muted, dark_palette.text);
+    let radius = rect.height() * 0.5;
+    let painter = ui.painter();
+
+    painter.rect_filled(rect, radius, track);
+    let border_width = if response.has_focus() { 2.0 } else { 1.0 };
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(
+            border_width,
+            if response.has_focus() { accent } else { border },
+        ),
+        egui::StrokeKind::Inside,
+    );
+
+    let inset = 3.0;
+    let thumb_radius = radius - inset;
+    let center = egui::pos2(
+        egui::lerp(
+            (rect.left() + inset + thumb_radius)..=(rect.right() - inset - thumb_radius),
+            mix,
+        ),
+        rect.center().y,
+    );
+    painter.circle_filled(
+        center + Vec2::new(0.0, 1.5),
+        thumb_radius,
+        Color32::from_black_alpha(egui::lerp(28.0..=70.0, mix) as u8),
+    );
+    painter.circle_filled(center, thumb_radius, thumb);
+    painter.circle_stroke(center, thumb_radius, Stroke::new(1.0, border));
+
+    let label_x = rect.center().x + (1.0 - 2.0 * mix) * (radius - 1.5);
+    let label_font = egui::FontId::proportional(9.0);
+    let label_alpha = ((mix * 2.0 - 1.0).abs() * 255.0) as u8;
+    let [r, g, b, _] = label_color.to_array();
+    let label_color = Color32::from_rgba_unmultiplied(r, g, b, label_alpha);
+    let (first_line, second_line) = if dark {
+        ("DARK", "MODE")
+    } else {
+        ("LIGHT", "MODE")
+    };
+    painter.text(
+        egui::pos2(label_x, rect.center().y - 5.0),
+        egui::Align2::CENTER_CENTER,
+        first_line,
+        label_font.clone(),
+        label_color,
+    );
+    painter.text(
+        egui::pos2(label_x, rect.center().y + 5.0),
+        egui::Align2::CENTER_CENTER,
+        second_line,
+        label_font,
+        label_color,
+    );
+
+    if mix < 0.5 {
+        draw_sun(painter, center, thumb_radius, icon_color);
+    } else {
+        draw_moon(painter, center, thumb_radius, icon_color, thumb);
+    }
+
+    response
+}
+
+fn draw_sun(painter: &egui::Painter, center: egui::Pos2, thumb_radius: f32, color: Color32) {
+    let radius = thumb_radius * 0.36;
+    let stroke = Stroke::new(1.5, color);
+    painter.circle_stroke(center, radius, stroke);
+    for index in 0..8 {
+        let angle = index as f32 * std::f32::consts::TAU / 8.0;
+        let direction = Vec2::new(angle.cos(), angle.sin());
+        painter.line_segment(
+            [
+                center + direction * (radius + 2.0),
+                center + direction * (radius + 4.5),
+            ],
+            stroke,
+        );
+    }
+}
+
+fn draw_moon(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    thumb_radius: f32,
+    color: Color32,
+    thumb: Color32,
+) {
+    let radius = thumb_radius * 0.46;
+    painter.circle_filled(center, radius, color);
+    painter.circle_filled(
+        center + Vec2::new(radius * 0.45, -radius * 0.40),
+        radius * 0.95,
+        thumb,
+    );
+
+    let sparkle = center + Vec2::new(thumb_radius * 0.52, -thumb_radius * 0.52);
+    let size = thumb_radius * 0.20;
+    let points = vec![
+        sparkle + Vec2::new(0.0, -size),
+        sparkle + Vec2::new(size * 0.32, -size * 0.32),
+        sparkle + Vec2::new(size, 0.0),
+        sparkle + Vec2::new(size * 0.32, size * 0.32),
+        sparkle + Vec2::new(0.0, size),
+        sparkle + Vec2::new(-size * 0.32, size * 0.32),
+        sparkle + Vec2::new(-size, 0.0),
+        sparkle + Vec2::new(-size * 0.32, -size * 0.32),
+    ];
+    painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1284,4 +1661,20 @@ fn parse_number(input: &str) -> Option<f64> {
 fn row_is_valid(row: &SymbolRow) -> bool {
     parse_number(&row.value).is_some_and(|value| value >= 0.0)
         && parse_number(&row.error).is_some_and(|error| error >= 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_example_has_a_working_translation() {
+        for example in EXAMPLES {
+            for syntax in InputSyntax::ALL {
+                let source = example.source(syntax);
+                propagation::parse(source, syntax)
+                    .unwrap_or_else(|error| panic!("{source} ({syntax:?}): {error}"));
+            }
+        }
+    }
 }
