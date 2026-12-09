@@ -30,6 +30,20 @@ it relies on an external TeX or Typst command-line tool. LaTeX, Typst, SVG and
 PNG downloads work through the browser; image-to-clipboard is unavailable,
 while text clipboard copying uses the browser clipboard API.
 
+## GitHub Pages
+
+The site is deployed by `.github/workflows/pages.yml` on every push to `main`
+(and on manual dispatch) to:
+
+<https://jiiihpeeh.github.io/erroshavelimitstoo/>
+
+Enable Pages once in the repository settings: **Settings → Pages → Build and
+deployment → Source: GitHub Actions**. The workflow installs the wasm
+toolchain, runs `web/build.sh`, copies the static files from this directory into
+`dist/`, and deploys that directory with the official Pages actions. The
+pre-compressed `.wasm.br` / `.wasm.gz` variants are only for `serve.py` and are
+not uploaded.
+
 ## SEO
 
 `web/index.html` includes description/keyword metadata, Open Graph and Twitter

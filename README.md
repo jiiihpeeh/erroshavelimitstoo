@@ -182,6 +182,21 @@ unit), the wasm is optimized with Binaryen, and the local server serves a
 Brotli-compressed module. SEO metadata, Open Graph, JSON-LD, a sitemap,
 robots.txt, a manifest and icons live in `web/`.
 
+### GitHub Pages
+
+The web build is published to
+<https://jiiihpeeh.github.io/erroshavelimitstoo/> by
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) on every push to
+`main`, or from the Actions tab with **Run workflow**. Enable Pages once under
+**Settings → Pages → Build and deployment → Source: GitHub Actions**; no branch
+or build command needs to be configured.
+
+The workflow builds the wasm bundle on the runner (`web/pkg/` stays generated
+and uncommitted), stages the files from `web/`, and deploys them with the
+official Pages actions. GitHub Pages serves the site from the
+`/erroshavelimitstoo/` subpath; all runtime asset links are relative, and the
+canonical, Open Graph, sitemap and robots URLs already use that address.
+
 PDF export is deliberately omitted from the web build because it relies on an
 external TeX or Typst command-line tool. The embedded Typst renderer produces
 egui geometry and SVG, not PDF pages. LaTeX, Typst, SVG and PNG exports download
