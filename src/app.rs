@@ -1017,7 +1017,11 @@ impl ErrorApp {
             }
         });
         if let Some(tab) = selected {
-            self.tab = tab;
+            if self.tab != tab {
+                self.tab = tab;
+                // Keep only the active tab's rendered formulas in memory.
+                self.math.clear();
+            }
         }
         ui.separator();
 

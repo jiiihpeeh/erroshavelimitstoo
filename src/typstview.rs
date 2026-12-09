@@ -51,6 +51,10 @@ impl TypstMathView {
             renderer.clear_cache();
         }
         self.conversions.clear();
+        // Also release Typst's process-wide memoization entries. The compiled
+        // scene cache is gone, so keeping these only retains memory across
+        // equations and theme changes.
+        comemo::evict(0);
     }
 
     fn typst_math(&mut self, latex: &str) -> Result<String, String> {

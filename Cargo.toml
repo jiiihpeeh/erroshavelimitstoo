@@ -19,6 +19,7 @@ eframe = { version = "=0.36.2", default-features = false, features = [
     "wayland",
     "x11",
 ] }
+comemo = "=0.5.1"
 egui = "=0.36.2"
 serde = { version = "1", features = ["derive"] }
 symplex = "0.60.1"

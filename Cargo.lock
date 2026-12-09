@@ -927,6 +927,7 @@ name = "erroshavelimitstoo"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "comemo",
  "eframe",
  "egui",
  "getrandom 0.2.17",
