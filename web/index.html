@@ -202,8 +202,63 @@
     <script type="module">
       import init, { WebHandle } from "./pkg/erroshavelimitstoo.js";
 
+      const CDN_TIMEOUT_MS = 12000;
+      const onGitHubPages = location.hostname.endsWith(".github.io");
+
+      // The Pages workflow publishes the matching wasm build to an orphan
+      // branch and records its immutable jsDelivr URL here.  jsDelivr serves
+      // the module with Brotli, which GitHub Pages itself does not support.
+      async function cdnWasm() {
+        if (!onGitHubPages) return null;
+        try {
+          const response = await fetch("./pkg/cdn.json", { cache: "no-store" });
+          if (!response.ok) return null;
+          const manifest = await response.json();
+          if (
+            typeof manifest.wasm !== "string" ||
+            !manifest.wasm.startsWith("https://cdn.jsdelivr.net/")
+          ) {
+            return null;
+          }
+          return manifest.wasm;
+        } catch {
+          return null;
+        }
+      }
+
+      async function initFromCdn(url) {
+        // Only time out the initial request; once headers arrive the body is
+        // streamed into WebAssembly.instantiateStreaming.
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), CDN_TIMEOUT_MS);
+        let response;
+        try {
+          response = await fetch(url, { signal: controller.signal });
+        } finally {
+          clearTimeout(timeout);
+        }
+        if (!response.ok) {
+          throw new Error(`jsDelivr returned HTTP ${response.status}`);
+        }
+        await init(response);
+      }
+
       async function main() {
-        await init();
+        const cdn = await cdnWasm();
+        if (cdn) {
+          try {
+            await initFromCdn(cdn);
+            console.info("loaded wasm from jsDelivr");
+          } catch (error) {
+            console.warn(
+              "jsDelivr wasm failed; falling back to the local module",
+              error,
+            );
+            await init();
+          }
+        } else {
+          await init();
+        }
         const app = new WebHandle();
         await app.start(document.getElementById("app"));
         document.getElementById("loading").classList.add("hidden");

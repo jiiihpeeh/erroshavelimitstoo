@@ -200,9 +200,12 @@ official Pages actions. GitHub Pages serves the site from the
 canonical, Open Graph, sitemap and robots URLs already use that address.
 
 GitHub Pages only negotiates gzip for `application/wasm` and has no custom
-response headers, so the pre-compressed `.wasm.br` file cannot be used there;
-the workflow omits the `.br`/`.gz` variants. A host with Brotli support would
-cut the wasm transfer from about 6.1 MB to about 4.7 MB.
+response headers, so the pre-compressed `.wasm.br` file cannot be used directly.
+Instead, every web build publishes a versioned wasm file
+(`erroshavelimitstoo-v<version>-<hash>.wasm`) to a single-commit `web-assets`
+branch, and the loader on `*.github.io` tries that immutable jsDelivr URL
+(Brotli, about 4.7 MB) before falling back to the local gzip-served module
+(about 6.1 MB). The branch is force-pushed and is not part of `main`'s history.
 
 PDF export is deliberately omitted from the web build because it relies on an
 external TeX or Typst command-line tool. The embedded Typst renderer produces

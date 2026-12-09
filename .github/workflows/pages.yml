@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -79,6 +79,70 @@ jobs:
           test -n "$table"
           grep -q "table\[$table\] type=externref" "$RUNNER_TEMP/wasm-exports.txt"
           echo "__wbindgen_externrefs is table[$table], an externref table"
+
+      - name: Publish versioned wasm for jsDelivr
+        id: cdn
+        continue-on-error: true
+        env:
+          ASSET_BRANCH: web-assets
+        run: |
+          set -euo pipefail
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
+          sha256=$(sha256sum web/pkg/erroshavelimitstoo_bg.wasm | cut -d ' ' -f1)
+          asset="erroshavelimitstoo-v${version}-${sha256:0:12}.wasm"
+
+          # jsDelivr does not serve files larger than 20 MB.
+          size=$(stat -c %s web/pkg/erroshavelimitstoo_bg.wasm)
+          if [ "$size" -ge 20000000 ]; then
+            echo "wasm is ${size} bytes, above jsDelivr's limit; skipping" >&2
+            exit 0
+          fi
+
+          # jsDelivr can serve a file from any commit in the repo.  Force-push
+          # a single-file orphan branch so updates do not bloat main's history.
+          work="$RUNNER_TEMP/wasm-assets"
+          rm -rf "$work"
+          git worktree add --detach "$work"
+          cd "$work"
+          git checkout --orphan "wasm-assets-${GITHUB_RUN_ID}"
+          git rm -rf --ignore-unmatch . >/dev/null 2>&1 || true
+          cp "$GITHUB_WORKSPACE/web/pkg/erroshavelimitstoo_bg.wasm" "$asset"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$asset"
+          git commit -m "wasm v${version} ${sha256:0:12}"
+          git push --force origin "HEAD:refs/heads/${ASSET_BRANCH}"
+
+          commit=$(git rev-parse HEAD)
+          url="https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@${commit}/${asset}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Published $url"
+
+      - name: Write jsDelivr manifest
+        if: steps.cdn.outputs.url != ''
+        run: |
+          printf '{"version":"%s","sha256":"%s","wasm":"%s"}\n' \
+            '${{ steps.cdn.outputs.version }}' \
+            '${{ steps.cdn.outputs.sha256 }}' \
+            '${{ steps.cdn.outputs.url }}' > web/pkg/cdn.json
+          cat web/pkg/cdn.json
+
+      - name: Verify jsDelivr Brotli
+        if: steps.cdn.outputs.url != ''
+        continue-on-error: true
+        run: |
+          url='${{ steps.cdn.outputs.url }}'
+          for attempt in 1 2 3 4 5; do
+            headers=$(curl -fsSI -H 'Accept-Encoding: br' "$url" || true)
+            if printf '%s\n' "$headers" | grep -qi '^content-encoding: br'; then
+              printf '%s\n' "$headers" | grep -iE 'HTTP/|content-type|content-encoding|content-length'
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "jsDelivr did not report Brotli yet; the loader falls back if needed" >&2
 
       - name: Stage static site
         run: |

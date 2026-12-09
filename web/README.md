@@ -45,10 +45,14 @@ pre-compressed `.wasm.br` / `.wasm.gz` variants are only for `serve.py` and are
 not uploaded.
 
 GitHub Pages only negotiates gzip for `application/wasm` and does not allow
-custom response headers, so the `.wasm.br` file cannot be used there: serving it
-without `Content-Encoding: br` would make the browser try to instantiate
-compressed bytes. Pages' gzip transfer is about 6.1 MB; a host with Brotli
-support would bring that down to about 4.7 MB.
+custom response headers, so the `.wasm.br` file cannot be used directly.
+Instead, the workflow publishes a versioned wasm copy to a single-commit
+`web-assets` branch and writes `pkg/cdn.json`; on `*.github.io` the loader tries
+the immutable jsDelivr URL (which serves Brotli) and falls back to the local
+gzip-served module if that fails. The versioned file name contains the Cargo
+version and a SHA-256 prefix, and the URL contains the commit SHA, so a new
+build never reuses a cached module. The `web-assets` branch is force-pushed and
+is not part of `main`'s history.
 
 ## SEO
 
