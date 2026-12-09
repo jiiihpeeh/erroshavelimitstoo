@@ -44,6 +44,12 @@ toolchain, runs `web/build.sh`, copies the static files from this directory into
 pre-compressed `.wasm.br` / `.wasm.gz` variants are only for `serve.py` and are
 not uploaded.
 
+GitHub Pages only negotiates gzip for `application/wasm` and does not allow
+custom response headers, so the `.wasm.br` file cannot be used there: serving it
+without `Content-Encoding: br` would make the browser try to instantiate
+compressed bytes. Pages' gzip transfer is about 6.1 MB; a host with Brotli
+support would bring that down to about 4.7 MB.
+
 ## SEO
 
 `web/index.html` includes description/keyword metadata, Open Graph and Twitter

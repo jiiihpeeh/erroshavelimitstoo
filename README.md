@@ -3,6 +3,8 @@
 A native Rust port of the original Tauri/React/Python/Nim error-propagation
 calculator.
 
+**Try it in the browser:** <https://jiiihpeeh.github.io/erroshavelimitstoo/>
+
 Status: **0.5.0** — pre-1.0. The core calculation, LaTeX/Typst input, native
 rendering and exports are usable; the UI and behavior may still change.
 
@@ -196,6 +198,11 @@ and uncommitted), stages the files from `web/`, and deploys them with the
 official Pages actions. GitHub Pages serves the site from the
 `/erroshavelimitstoo/` subpath; all runtime asset links are relative, and the
 canonical, Open Graph, sitemap and robots URLs already use that address.
+
+GitHub Pages only negotiates gzip for `application/wasm` and has no custom
+response headers, so the pre-compressed `.wasm.br` file cannot be used there;
+the workflow omits the `.br`/`.gz` variants. A host with Brotli support would
+cut the wasm transfer from about 6.1 MB to about 4.7 MB.
 
 PDF export is deliberately omitted from the web build because it relies on an
 external TeX or Typst command-line tool. The embedded Typst renderer produces

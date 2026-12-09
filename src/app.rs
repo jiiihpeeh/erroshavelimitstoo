@@ -14,6 +14,12 @@ use crate::propagation::{self, CalcResult, InputSyntax, ParsedEquation, SymbolDe
 
 const THEME_ANIMATION_SECS: f32 = 0.45;
 
+const GITHUB_REPO_URL: &str = "https://github.com/jiiihpeeh/erroshavelimitstoo";
+const GITHUB_ICON_EDGE: usize = 96;
+// Alpha mask of the GitHub mark from Simple Icons (CC0-1.0).  RGB is filled
+// with white at runtime so the mark can be tinted for either theme.
+const GITHUB_ICON_ALPHA: &[u8] = include_bytes!("assets/github-alpha.raw");
+
 #[derive(Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
@@ -267,6 +273,7 @@ pub struct ErrorApp {
     clipboard: Option<arboard::Clipboard>,
     status: Option<Status>,
     export_bar_width: f32,
+    github_icon: Option<egui::TextureHandle>,
 }
 
 impl ErrorApp {
@@ -298,6 +305,7 @@ impl ErrorApp {
             clipboard: None,
             status: None,
             export_bar_width: 430.0,
+            github_icon: None,
         };
         app.apply_theme(&cc.egui_ctx);
         app.parse();
@@ -306,6 +314,30 @@ impl ErrorApp {
 
     fn palette(&self) -> Palette {
         Palette::for_theme_mix(self.theme_mix)
+    }
+
+    fn github_icon(&mut self, ctx: &egui::Context) -> egui::TextureHandle {
+        if let Some(texture) = &self.github_icon {
+            return texture.clone();
+        }
+        let pixels: Vec<u8> = GITHUB_ICON_ALPHA
+            .iter()
+            .flat_map(|&alpha| [255, 255, 255, alpha])
+            .collect();
+        let image =
+            egui::ColorImage::from_rgba_unmultiplied([GITHUB_ICON_EDGE, GITHUB_ICON_EDGE], &pixels);
+        let texture = ctx.load_texture(
+            "github-mark",
+            image,
+            egui::TextureOptions {
+                magnification: egui::TextureFilter::Linear,
+                minification: egui::TextureFilter::Linear,
+                wrap_mode: egui::TextureWrapMode::ClampToEdge,
+                mipmap_mode: Some(egui::TextureFilter::Linear),
+            },
+        );
+        self.github_icon = Some(texture.clone());
+        texture
     }
 
     fn write_settings(&mut self, storage: &mut dyn eframe::Storage) {
@@ -511,6 +543,7 @@ impl ErrorApp {
         }
 
         let p = self.palette();
+        let github_icon = self.github_icon(ctx);
         egui::Panel::top("header")
             .frame(
                 egui::Frame::new()
@@ -550,6 +583,17 @@ impl ErrorApp {
                         if activated {
                             self.dark = !self.dark;
                             self.math.clear();
+                        }
+                        ui.add_space(4.0);
+                        let response = github_link_button(ui, &p, &github_icon)
+                            .on_hover_text("View source on GitHub");
+                        let activated = response.clicked()
+                            || (response.has_focus()
+                                && ctx.input(|input| {
+                                    input.key_pressed(Key::Space) || input.key_pressed(Key::Enter)
+                                }));
+                        if activated {
+                            ctx.open_url(egui::OpenUrl::new_tab(GITHUB_REPO_URL));
                         }
                     });
                 });
@@ -1479,6 +1523,50 @@ fn syntax_switch(ui: &mut egui::Ui, syntax: InputSyntax, p: &Palette) -> Option<
 
     response.on_hover_text("Input syntax");
     selected
+}
+
+fn github_link_button(ui: &mut egui::Ui, p: &Palette, icon: &egui::TextureHandle) -> Response {
+    let size = Vec2::splat(34.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Link, ui.is_enabled(), "GitHub repository")
+    });
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    let hovered = response.hovered();
+    let focused = response.has_focus();
+    let painter = ui.painter();
+    let radius = 10.0;
+    painter.rect_filled(
+        rect,
+        radius,
+        if hovered { p.button_hover } else { p.button },
+    );
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(
+            if focused { 2.0 } else { 1.0 },
+            if hovered || focused {
+                p.accent
+            } else {
+                p.border
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+
+    let icon_rect = egui::Rect::from_center_size(rect.center(), Vec2::splat(18.0));
+    painter.image(
+        icon.id(),
+        icon_rect,
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        if hovered || focused { p.text } else { p.muted },
+    );
+
+    response
 }
 
 fn theme_switch(ui: &mut egui::Ui, dark: bool, mix: f32, accent: Color32) -> Response {
