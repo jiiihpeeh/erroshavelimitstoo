@@ -14,11 +14,18 @@ fn main() -> eframe::Result<()> {
         std::env::remove_var("WAYLAND_SOCKET");
     }
 
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_title("Errors Have Limits Too")
+        .with_inner_size([980.0, 900.0])
+        .with_min_inner_size([700.0, 580.0]);
+    if let Ok(icon) =
+        eframe::icon_data::from_png_bytes(include_bytes!("../web/icon-192.png"))
+    {
+        viewport = viewport.with_icon(icon);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Errors Have Limits Too")
-            .with_inner_size([980.0, 900.0])
-            .with_min_inner_size([700.0, 580.0]),
+        viewport,
         // The math renderer emits outlined glyph meshes.  MSAA removes the
         // stair-stepping that egui's mesh path cannot feather on its own.
         multisampling: 4,

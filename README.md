@@ -3,6 +3,9 @@
 A native Rust port of the original Tauri/React/Python/Nim error-propagation
 calculator.
 
+Status: **0.5.0** — pre-1.0. The core calculation, LaTeX/Typst input, native
+rendering and exports are usable; the UI and behavior may still change.
+
 The whole numerical and rendering pipeline now runs in-process:
 
 | Layer | Old app | This app |
@@ -60,6 +63,25 @@ for Linux, not a substitute for the source size: avoid it for signed
 Windows/macOS builds, and expect occasional antivirus false positives. The web
 build does not use UPX; its transfer size is the Brotli-compressed wasm
 (~4.7 MB) served by `web/serve.py`.
+
+## Releases
+
+Pushing a `v*` tag triggers `.github/workflows/release.yml`:
+
+```sh
+git tag v0.5.0
+git push origin v0.5.0
+```
+
+The workflow builds and publishes:
+
+- Linux x86-64 `.tar.gz`
+- Linux x86-64 `.AppImage`
+- Windows x86-64 `.zip`
+
+The AppImage uses the system X11/Wayland/OpenGL libraries; the tarball is the
+most portable Linux artifact. The workflow can also be run manually to produce
+artifacts without publishing a release.
 
 ## Features
 
