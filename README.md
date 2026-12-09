@@ -76,6 +76,8 @@ build does not use UPX; its transfer size is the Brotli-compressed wasm
   - `pi` and `e` are constants
 - Input syntax switch with automatic detection of pasted LaTeX and Typst;
   delimiters are optional when LaTeX or Typst is selected
+- Inline clear button in the equation field and right-click context menus for
+  equations, formulas, results and symbol values
 - Examples menu follows the selected input syntax and inserts the translated form
 - Theme, input syntax and the last equation are remembered between sessions
 - Basic, Simplified, Parts and Construction views

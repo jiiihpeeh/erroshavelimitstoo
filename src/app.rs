@@ -14,7 +14,7 @@ use crate::propagation::{self, CalcResult, InputSyntax, ParsedEquation, SymbolDe
 
 const THEME_ANIMATION_SECS: f32 = 0.45;
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
     dark: bool,
@@ -261,6 +261,7 @@ pub struct ErrorApp {
     tab: Tab,
     dark: bool,
     theme_mix: f32,
+    saved_settings: Settings,
     math: Preview,
     #[cfg(not(target_arch = "wasm32"))]
     clipboard: Option<arboard::Clipboard>,
@@ -274,6 +275,7 @@ impl ErrorApp {
             .storage
             .and_then(|storage| eframe::get_value::<Settings>(storage, "settings"))
             .unwrap_or_default();
+        let saved_settings = settings.clone();
         let input = if settings.input == default_input(InputSyntax::Plain) {
             default_input(settings.syntax).to_string()
         } else {
@@ -290,6 +292,7 @@ impl ErrorApp {
             tab: Tab::Basic,
             dark: settings.dark,
             theme_mix: if settings.dark { 1.0 } else { 0.0 },
+            saved_settings,
             math: Preview::new(),
             #[cfg(not(target_arch = "wasm32"))]
             clipboard: None,
@@ -303,6 +306,25 @@ impl ErrorApp {
 
     fn palette(&self) -> Palette {
         Palette::for_theme_mix(self.theme_mix)
+    }
+
+    fn write_settings(&mut self, storage: &mut dyn eframe::Storage) {
+        let current = Settings {
+            dark: self.dark,
+            syntax: self.syntax,
+            input: self.input.clone(),
+        };
+        if current != self.saved_settings {
+            eframe::set_value(storage, "settings", &current);
+            storage.flush();
+            self.saved_settings = current;
+        }
+    }
+
+    fn save_if_changed(&mut self, storage: Option<&mut (dyn eframe::Storage + 'static)>) {
+        if let Some(storage) = storage {
+            self.write_settings(storage);
+        }
     }
 
     fn apply_theme(&self, ctx: &egui::Context) {
@@ -528,7 +550,6 @@ impl ErrorApp {
                         if activated {
                             self.dark = !self.dark;
                             self.math.clear();
-                            ctx.request_repaint_after(Duration::from_secs(1));
                         }
                     });
                 });
@@ -600,7 +621,7 @@ impl ErrorApp {
                     ui.label(RichText::new("Insert an equation").strong().color(p.text));
                     let width = (ui.available_width() - 400.0).max(170.0);
                     let hint = default_input(self.syntax);
-                    let response = styled_text_field(
+                    let (response, cleared) = styled_text_field(
                         ui,
                         &mut self.input,
                         width,
@@ -611,9 +632,25 @@ impl ErrorApp {
                         p.accent,
                         Some(hint),
                     );
-                    if response.changed() {
-                        ui.ctx().request_repaint_after(Duration::from_secs(1));
+                    if cleared {
+                        clear_clicked = true;
                     }
+                    let input_snapshot = self.input.clone();
+                    styled_context_menu(&response, &p, |ui| {
+                        if ui.button("Copy equation").clicked() {
+                            ui.ctx().copy_text(input_snapshot.clone());
+                            ui.close();
+                        }
+                        if ui.button("Parse equation").clicked() {
+                            parse_clicked = true;
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button("Clear equation").clicked() {
+                            clear_clicked = true;
+                            ui.close();
+                        }
+                    });
                     if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
                         parse_clicked = true;
                     }
@@ -662,7 +699,6 @@ impl ErrorApp {
                     ui.label(RichText::new("Syntax").small().color(p.muted));
                     if let Some(syntax) = syntax_switch(ui, self.syntax, &p) {
                         self.syntax = syntax;
-                        ui.ctx().request_repaint_after(Duration::from_secs(1));
                     }
                     ui.label(
                         RichText::new(format!(
@@ -937,10 +973,12 @@ impl ErrorApp {
                         .strong()
                         .color(p.muted),
                 );
-                self.math.show(ui, &equation, 28, true);
+                let response = self.math.show(ui, &equation, 28, true);
+                formula_context_menu(ui, &response, &equation, &p, None);
                 if let Some(simplified) = simplified {
                     ui.label(RichText::new("Simplified").small().color(p.muted));
-                    self.math.show(ui, &simplified, 22, true);
+                    let response = self.math.show(ui, &simplified, 22, true);
+                    formula_context_menu(ui, &response, &simplified, &p, None);
                 }
             });
         });
@@ -1001,6 +1039,7 @@ impl ErrorApp {
             format!("{prefix}\\sqrt{{{terms}}}")
         };
 
+        let mut action = None;
         self.card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             if self.tab == Tab::Parts {
@@ -1008,16 +1047,19 @@ impl ErrorApp {
                     ui.label(RichText::new("This equation has no variables.").color(p.muted));
                 }
                 for (index, part) in parts.iter().enumerate() {
-                    self.math
-                        .show(ui, &format!("\\Delta_{{{}}} = {part}", index + 1), 21, true);
+                    let part_formula = format!("\\Delta_{{{}}} = {part}", index + 1);
+                    let response = self.math.show(ui, &part_formula, 21, true);
+                    formula_context_menu(ui, &response, &part_formula, &p, None);
                 }
                 if !part_sum.is_empty() {
                     ui.separator();
-                    self.math.show(ui, &part_sum, 21, true);
+                    let response = self.math.show(ui, &part_sum, 21, true);
+                    formula_context_menu(ui, &response, &part_sum, &p, None);
                 }
             } else {
                 ui.vertical_centered(|ui| {
-                    self.math.show(ui, &formula, 28, true);
+                    let response = self.math.show(ui, &formula, 28, true);
+                    formula_context_menu(ui, &response, &formula, &p, Some(&mut action));
                 });
                 if self.tab == Tab::Simplified
                     && parsed.error_simplified_latex == parsed.error_basic_latex
@@ -1066,6 +1108,9 @@ impl ErrorApp {
                 }
             });
         });
+        if let Some(action) = action {
+            self.run_action(action, ui.ctx());
+        }
     }
 
     fn symbol_table(&mut self, ui: &mut egui::Ui) {
@@ -1124,6 +1169,22 @@ impl ErrorApp {
                                     .vertical_align(Align::Center)
                                     .text_color(if value_valid { p.text } else { p.error }),
                             );
+                            styled_context_menu(&value_response, &p, |ui| {
+                                if ui.button("Copy value").clicked() {
+                                    ui.ctx().copy_text(row.value.clone());
+                                    ui.close();
+                                }
+                                if ui.button("Clear value").clicked() {
+                                    row.value.clear();
+                                    changed = true;
+                                    ui.close();
+                                }
+                                if ui.button("Reset value to 1").clicked() {
+                                    row.value = "1".to_string();
+                                    changed = true;
+                                    ui.close();
+                                }
+                            });
                             changed |= value_response.changed();
 
                             ui.add_space(pair_gap);
@@ -1136,6 +1197,22 @@ impl ErrorApp {
                                     .vertical_align(Align::Center)
                                     .text_color(if error_valid { p.text } else { p.error }),
                             );
+                            styled_context_menu(&error_response, &p, |ui| {
+                                if ui.button("Copy uncertainty").clicked() {
+                                    ui.ctx().copy_text(row.error.clone());
+                                    ui.close();
+                                }
+                                if ui.button("Clear uncertainty").clicked() {
+                                    row.error.clear();
+                                    changed = true;
+                                    ui.close();
+                                }
+                                if ui.button("Reset uncertainty to 0.1").clicked() {
+                                    row.error = "0.1".to_string();
+                                    changed = true;
+                                    ui.close();
+                                }
+                            });
                             changed |= error_response.changed();
                         });
                     });
@@ -1151,7 +1228,6 @@ impl ErrorApp {
         if changed {
             self.calc = None;
             self.calc_error = None;
-            ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
     }
 
@@ -1209,8 +1285,15 @@ impl ErrorApp {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("Result").strong().color(p.result_text));
-                    self.math.show(ui, &latex, 26, true);
-                    ui.label(RichText::new(raw).small().color(p.muted));
+                    let response = self.math.show(ui, &latex, 26, true);
+                    formula_context_menu(ui, &response, &latex, &p, None);
+                    let raw_response = ui.label(RichText::new(&raw).small().color(p.muted));
+                    styled_context_menu(&raw_response, &p, |ui| {
+                        if ui.button("Copy value and uncertainty").clicked() {
+                            ui.ctx().copy_text(raw.clone());
+                            ui.close();
+                        }
+                    });
                 });
             });
     }
@@ -1227,25 +1310,14 @@ impl ErrorApp {
 }
 
 impl eframe::App for ErrorApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frame_ui(ui, &ctx);
-    }
-
-    fn auto_save_interval(&self) -> Duration {
-        Duration::from_secs(1)
+        self.save_if_changed(frame.storage_mut());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        eframe::set_value(
-            storage,
-            "settings",
-            &Settings {
-                dark: self.dark,
-                syntax: self.syntax,
-                input: self.input.clone(),
-            },
-        );
+        self.write_settings(storage);
     }
 }
 
@@ -1576,6 +1648,52 @@ fn menu_button(
     response
 }
 
+fn styled_context_menu(response: &Response, p: &Palette, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Popup::context_menu(response)
+        .frame(popup_frame(p))
+        .show(|ui| {
+            style_popup(ui, p);
+            add_contents(ui);
+        });
+}
+
+fn formula_context_menu(
+    ui: &mut egui::Ui,
+    response: &Response,
+    latex: &str,
+    p: &Palette,
+    action: Option<&mut Option<Action>>,
+) {
+    let menu_response = ui.interact(
+        response.rect,
+        response.id.with("context"),
+        egui::Sense::click(),
+    );
+    styled_context_menu(&menu_response, p, |ui| {
+        if ui.button("Copy formula (LaTeX)").clicked() {
+            ui.ctx().copy_text(latex.to_string());
+            ui.close();
+        }
+        if ui.button("Copy formula (Typst)").clicked() {
+            if let Ok(typst) = export::latex_to_typst(latex) {
+                ui.ctx().copy_text(format!("$ {typst} $"));
+            }
+            ui.close();
+        }
+        if let Some(action) = action {
+            ui.separator();
+            if ui.button("Save as SVG").clicked() {
+                *action = Some(Action::SaveSvg);
+                ui.close();
+            }
+            if ui.button("Save as PNG").clicked() {
+                *action = Some(Action::SavePng);
+                ui.close();
+            }
+        }
+    });
+}
+
 fn popup_frame(p: &Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(p.card)
@@ -1637,7 +1755,7 @@ fn styled_text_field(
     border: Color32,
     focus: Color32,
     hint: Option<&str>,
-) -> Response {
+) -> (Response, bool) {
     ui.scope(|ui| {
         ui.style_mut().visuals.extreme_bg_color = background;
         let widgets = &mut ui.style_mut().visuals.widgets;
@@ -1654,13 +1772,89 @@ fn styled_text_field(
         widgets.active.bg_stroke = Stroke::new(1.0, focus);
         let mut field = TextEdit::singleline(value)
             .text_color(text_color)
-            .vertical_align(Align::Center);
+            .vertical_align(Align::Center)
+            .margin(Margin {
+                left: 8,
+                right: 32,
+                top: 4,
+                bottom: 4,
+            });
         if let Some(hint) = hint {
             field = field.hint_text(hint);
         }
-        ui.add_sized([width, height], field)
+        let response = ui.add_sized([width, height], field);
+
+        let mut cleared = false;
+        if !value.is_empty() {
+            let clear_rect = egui::Rect::from_center_size(
+                egui::pos2(response.rect.right() - 16.0, response.rect.center().y),
+                Vec2::splat(22.0),
+            );
+            let clear_response =
+                ui.interact(clear_rect, response.id.with("clear"), egui::Sense::click());
+            clear_response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Clear equation")
+            });
+            if clear_response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                ui.painter().circle_filled(
+                    clear_rect.center(),
+                    11.0,
+                    background.lerp_to_gamma(border, 0.6),
+                );
+            }
+            let icon_color = if clear_response.hovered() {
+                focus
+            } else {
+                text_color.gamma_multiply(0.75)
+            };
+            draw_clear_tag(ui.painter(), clear_rect, icon_color);
+            if clear_response.clicked() {
+                value.clear();
+                cleared = true;
+                response.request_focus();
+            }
+            clear_response.on_hover_text("Clear equation");
+        }
+
+        (response, cleared)
     })
     .inner
+}
+
+fn draw_clear_tag(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let rect = rect.shrink(3.0);
+    let center_y = rect.center().y;
+    let notch = rect.width() * 0.28;
+    let tag = vec![
+        egui::pos2(rect.left(), center_y),
+        egui::pos2(rect.left() + notch, rect.top()),
+        egui::pos2(rect.right(), rect.top()),
+        egui::pos2(rect.right(), rect.bottom()),
+        egui::pos2(rect.left() + notch, rect.bottom()),
+    ];
+    let stroke = Stroke::new(1.6, color);
+    painter.add(egui::Shape::closed_line(tag, stroke));
+
+    let x_center = egui::pos2(
+        rect.left() + notch + (rect.right() - rect.left() - notch) * 0.5,
+        center_y,
+    );
+    let size = rect.height() * 0.22;
+    painter.line_segment(
+        [
+            x_center + Vec2::new(-size, -size),
+            x_center + Vec2::new(size, size),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            x_center + Vec2::new(-size, size),
+            x_center + Vec2::new(size, -size),
+        ],
+        stroke,
+    );
 }
 
 fn parse_number(input: &str) -> Option<f64> {
@@ -1722,7 +1916,7 @@ mod tests {
         app.syntax = InputSyntax::Latex;
 
         let mut storage = MemoryStorage::default();
-        eframe::App::save(&mut app, &mut storage);
+        app.save_if_changed(Some(&mut storage));
 
         let loaded: Settings = eframe::get_value(&storage, "settings").unwrap();
         assert_eq!(loaded.syntax, InputSyntax::Latex);
