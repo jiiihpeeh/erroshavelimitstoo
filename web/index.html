@@ -240,7 +240,7 @@
         if (!response.ok) {
           throw new Error(`jsDelivr returned HTTP ${response.status}`);
         }
-        await init(response);
+        await init({ module_or_path: response });
       }
 
       async function main() {
