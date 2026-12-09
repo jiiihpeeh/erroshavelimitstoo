@@ -528,6 +528,7 @@ impl ErrorApp {
                         if activated {
                             self.dark = !self.dark;
                             self.math.clear();
+                            ctx.request_repaint_after(Duration::from_secs(1));
                         }
                     });
                 });
@@ -610,6 +611,9 @@ impl ErrorApp {
                         p.accent,
                         Some(hint),
                     );
+                    if response.changed() {
+                        ui.ctx().request_repaint_after(Duration::from_secs(1));
+                    }
                     if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
                         parse_clicked = true;
                     }
@@ -658,6 +662,7 @@ impl ErrorApp {
                     ui.label(RichText::new("Syntax").small().color(p.muted));
                     if let Some(syntax) = syntax_switch(ui, self.syntax, &p) {
                         self.syntax = syntax;
+                        ui.ctx().request_repaint_after(Duration::from_secs(1));
                     }
                     ui.label(
                         RichText::new(format!(
@@ -1146,6 +1151,7 @@ impl ErrorApp {
         if changed {
             self.calc = None;
             self.calc_error = None;
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
     }
 
@@ -1224,6 +1230,10 @@ impl eframe::App for ErrorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frame_ui(ui, &ctx);
+    }
+
+    fn auto_save_interval(&self) -> Duration {
+        Duration::from_secs(1)
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -1666,6 +1676,57 @@ fn row_is_valid(row: &SymbolRow) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    struct MemoryStorage(std::collections::HashMap<String, String>);
+
+    impl eframe::Storage for MemoryStorage {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_owned(), value);
+        }
+
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+
+        fn flush(&mut self) {}
+    }
+
+    #[test]
+    fn settings_round_trip_preserves_syntax() {
+        let mut storage = MemoryStorage::default();
+        eframe::set_value(
+            &mut storage,
+            "settings",
+            &Settings {
+                dark: false,
+                syntax: InputSyntax::Typst,
+                input: "frac(a, b)".to_string(),
+            },
+        );
+
+        let loaded: Settings = eframe::get_value(&storage, "settings").unwrap();
+        assert!(!loaded.dark);
+        assert_eq!(loaded.syntax, InputSyntax::Typst);
+        assert_eq!(loaded.input, "frac(a, b)");
+    }
+
+    #[test]
+    fn app_save_writes_the_selected_syntax() {
+        let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = ErrorApp::new(&cc);
+        app.syntax = InputSyntax::Latex;
+
+        let mut storage = MemoryStorage::default();
+        eframe::App::save(&mut app, &mut storage);
+
+        let loaded: Settings = eframe::get_value(&storage, "settings").unwrap();
+        assert_eq!(loaded.syntax, InputSyntax::Latex);
+    }
 
     #[test]
     fn every_example_has_a_working_translation() {
