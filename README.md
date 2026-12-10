@@ -25,7 +25,7 @@ paper — without Python, a browser runtime, or a pile of services.
   <img src="docs/screenshots/native-light.png" width="49%" alt="Errors Have Limits Too, light theme, showing a parsed equation, propagated uncertainty, and result">
 </p>
 
-> Status: **0.6.5** (pre-1.0). The core calculation, rendering, and exports are
+> Status: **0.6.6** (pre-1.0). The core calculation, rendering, and exports are
 > ready; UI details may still change.
 
 ## Why it exists
@@ -376,8 +376,8 @@ must produce `20000 ± 1004.987562…`.
 Pushing a `v*` tag triggers `.github/workflows/release.yml`:
 
 ```sh
-git tag v0.6.5
-git push origin v0.6.5
+git tag v0.6.6
+git push origin v0.6.6
 ```
 
 The workflow builds and publishes:
