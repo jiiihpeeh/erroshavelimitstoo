@@ -245,7 +245,7 @@
       }
 
       async function main() {
-        const cdn = await cdnWasm();
+        const cdn = navigator.onLine === false ? null : await cdnWasm();
         if (cdn) {
           try {
             await initFromCdn(cdn);

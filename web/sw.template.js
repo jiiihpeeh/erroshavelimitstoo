@@ -14,6 +14,7 @@ const CORE = [
   "./icon-512-maskable.png",
   "./pkg/erroshavelimitstoo.js",
   "./pkg/erroshavelimitstoo_bg.wasm",
+  "./pkg/cdn.json",
 ];
 
 self.addEventListener("install", (event) => {
