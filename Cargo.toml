@@ -6,6 +6,13 @@ rust-version = "1.99"
 description = "Native error-propagation calculator with symbolic math and Typst rendering in Rust"
 license = "MIT"
 
+[features]
+default = ["wgpu"]
+# Native Wayland on some NVIDIA systems falls back to Mesa's llvmpipe through
+# GL/EGL.  The Vulkan/wgpu backend avoids that and keeps rendering on the GPU.
+# The web build disables this feature and stays on WebGL.
+wgpu = ["eframe/wgpu"]
+
 [lib]
 name = "erroshavelimitstoo"
 crate-type = ["cdylib", "rlib"]

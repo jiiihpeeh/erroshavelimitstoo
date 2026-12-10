@@ -690,7 +690,9 @@ impl ErrorApp {
                                 }));
                         if activated {
                             self.dark = !self.dark;
-                            self.math.clear();
+                            // The Typst scene cache is color-independent; the
+                            // next frame recolors its meshes for the new theme.
+                            // Clearing it here would force a full recompile.
                         }
                         ui.add_space(4.0);
                         let response = github_link_button(ui, &p, &github_icon)

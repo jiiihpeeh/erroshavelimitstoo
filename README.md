@@ -33,11 +33,15 @@ Requires Rust 1.99 or newer.
 cargo run --release
 ```
 
-For Linux desktop builds, the usual X11/Wayland development packages and an
-OpenGL driver are enough. On Linux the app uses the session's native Wayland
-compositor when available and falls back to X11/XWayland automatically. If a
-broken Wayland/EGL driver prevents the app from starting or idling correctly,
-set `ERRORS_FORCE_X11=1` to force XWayland.
+For Linux desktop builds, the usual X11/Wayland development packages and a
+Vulkan or OpenGL driver are enough. On Linux the app uses the session's native
+Wayland compositor when available and falls back to X11/XWayland automatically.
+Native builds use the wgpu/Vulkan renderer by default. This matters on NVIDIA
+Wayland systems where the GL/EGL path can silently fall back to Mesa's
+software renderer (llvmpipe), making every mouse movement and resize expensive.
+Set `ERRORS_FORCE_GLOW=1` to use the old OpenGL renderer instead. If a broken
+Wayland driver prevents the app from starting or idling correctly, set
+`ERRORS_FORCE_X11=1` to force XWayland.
 
 PDF export picks the first available engine from XeLaTeX, LuaLaTeX, PDFLaTeX
 and Typst. SVG, PNG, LaTeX and Typst export need nothing external.

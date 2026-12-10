@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build --target wasm32-unknown-unknown --profile wasm-release --lib
+cargo build --target wasm32-unknown-unknown --profile wasm-release --lib --no-default-features
 wasm-bindgen \
   --target web \
   --out-dir web/pkg \

@@ -22,10 +22,14 @@ impl WebHandle {
 
     /// Start the egui app on a canvas.  Called once from JavaScript.
     pub async fn start(&self, canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
+        let mut options = eframe::WebOptions::default();
+        // Stay on WebGL in the browser.  WebGPU is not available everywhere,
+        // and the wasm build normally excludes the native wgpu feature.
+        options.renderer = eframe::Renderer::Glow;
         self.runner
             .start(
                 canvas,
-                eframe::WebOptions::default(),
+                options,
                 Box::new(|cc| Ok(Box::new(ErrorApp::new(cc)))),
             )
             .await
