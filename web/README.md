@@ -22,6 +22,18 @@ and falls back cleanly if `wasm-opt`, `brotli` or `gzip` are not installed.
 For a static host, enable pre-compressed asset serving or Brotli/gzip
 compression for `application/wasm`.
 
+## PWA / offline
+
+`web/build.sh` generates `web/sw.js` from `web/sw.template.js` and injects a
+cache name based on the Cargo version plus the current git revision. The
+service worker precaches the app shell, icons, JS glue and local wasm, and uses
+cache-first delivery for the immutable jsDelivr wasm URL. A new deployment gets
+a new cache name and the old cache is removed on activation.
+
+After the first successful load the app works offline: the shell and wasm are
+served from the cache, and `pkg/cdn.json` is network-first with a cached
+fallback. `web/sw.js` is generated and ignored by git.
+
 ## Browser capabilities
 
 The browser build runs the same egui/symplex/Typst pipeline compiled to

@@ -11,6 +11,18 @@ wasm-bindgen \
 
 WASM=web/pkg/erroshavelimitstoo_bg.wasm
 
+# Generate the service worker with a per-build cache name so a new deployment
+# replaces the previous app shell and wasm cache instead of serving stale code.
+version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
+revision=$(git rev-parse --short HEAD 2>/dev/null || date +%s)
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+  && ! git diff --quiet -- src web Cargo.toml 2>/dev/null; then
+  revision="${revision}-dirty"
+fi
+sed "s/__CACHE_VERSION__/${version}-${revision}/g" web/sw.template.js > web/sw.js
+chmod 644 web/sw.js
+echo "PWA cache: erroshavelimitstoo-${version}-${revision}"
+
 # `wasm-opt` is worth roughly 7 MB here.  Keep the original if the local
 # Binaryen is too old or does not know one of the feature flags.
 if command -v wasm-opt >/dev/null 2>&1; then

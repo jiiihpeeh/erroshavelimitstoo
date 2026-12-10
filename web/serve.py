@@ -48,8 +48,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             super().do_HEAD()
 
     def end_headers(self) -> None:
-        if self.path.startswith("/pkg/"):
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/pkg/"):
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        elif path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest"):
+            self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
 

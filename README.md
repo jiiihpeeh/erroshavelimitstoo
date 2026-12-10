@@ -166,6 +166,7 @@ The web build does not use UPX; its transfer size is the Brotli-compressed wasm
 - PNG export at 300 dpi from the same vector scene
 - Light/dark theme, live resizing, formulas that shrink to fit, and a compact
   layout for mobile-sized windows and browsers
+- Installable PWA with an offline app shell after the first load
 - Theme, input syntax, and the last equation are remembered between sessions
 - **Local MCP control** for desktop builds: drive the open app with `--mcp`, or
   run a windowless MCP server with `--mcp-headless`
@@ -315,6 +316,12 @@ The wasm release profile is tuned for size (`opt-level = "z"`, fat LTO, one
 codegen unit), the module is optimized with Binaryen, and the local server
 serves a Brotli-compressed module. SEO metadata, Open Graph, JSON-LD, a
 sitemap, `robots.txt`, a manifest, and icons live in `web/`.
+
+The build is also an installable PWA. `web/build.sh` generates a versioned
+service worker that precaches the app shell, icons, JS glue, and local wasm.
+After the first load the app opens offline, including from a home-screen or
+desktop install. A new deployment changes the cache name and removes the old
+cache on activation.
 
 The site is published by
 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) on every push to

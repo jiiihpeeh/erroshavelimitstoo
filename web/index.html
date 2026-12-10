@@ -18,6 +18,7 @@
     <meta name="theme-color" content="#171923" />
     <meta name="color-scheme" content="dark light" />
     <meta name="application-name" content="Errors Have Limits Too" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Errors Have Limits" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -272,6 +273,16 @@
           "Could not start the WebGL app. Check the browser console for details.";
         loading.style.color = "#fc8181";
       });
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker
+            .register("./sw.js", { updateViaCache: "none" })
+            .catch((error) => {
+              console.warn("Service worker registration failed", error);
+            });
+        });
+      }
     </script>
   </body>
 </html>

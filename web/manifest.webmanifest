@@ -1,14 +1,19 @@
 {
+  "id": "./",
   "name": "Errors Have Limits Too — Error Propagation Calculator",
   "short_name": "Errors Have Limits",
   "description": "Symbolic error propagation calculator with LaTeX and Typst input. Runs entirely in WebAssembly.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#171923",
   "theme_color": "#171923",
   "categories": ["education", "productivity", "utilities"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "./icon-192.png",
@@ -20,7 +25,13 @@
       "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
