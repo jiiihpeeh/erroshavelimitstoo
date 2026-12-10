@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod export;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mcp;
 pub mod preview;
 pub mod propagation;
 pub mod typstview;

@@ -41,7 +41,7 @@ impl Default for Settings {
     }
 }
 
-fn default_input(syntax: InputSyntax) -> &'static str {
+pub(crate) fn default_input(syntax: InputSyntax) -> &'static str {
     match syntax {
         InputSyntax::Plain => "rho=m_i/V_gamma",
         InputSyntax::Latex => r"\rho = \frac{m_i}{V_\gamma}",
@@ -92,6 +92,20 @@ const EXAMPLES: &[Example] = &[
         typst: "s = (sqrt(k_lambda) + exp(-p) + log(6)) / pi + 8.09e32",
     },
 ];
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn example_catalog(
+) -> impl Iterator<Item = (usize, &'static str, &'static str, &'static str)> {
+    EXAMPLES
+        .iter()
+        .enumerate()
+        .map(|(index, example)| (index, example.plain, example.latex, example.typst))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn example_source(index: usize, syntax: InputSyntax) -> Option<&'static str> {
+    EXAMPLES.get(index).map(|example| example.source(syntax))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Tab {
@@ -274,6 +288,8 @@ pub struct ErrorApp {
     math: Preview,
     #[cfg(not(target_arch = "wasm32"))]
     clipboard: Option<arboard::Clipboard>,
+    #[cfg(not(target_arch = "wasm32"))]
+    mcp: Option<crate::mcp::McpUi>,
     status: Option<Status>,
     export_bar_width: f32,
     github_icon: Option<egui::TextureHandle>,
@@ -314,6 +330,8 @@ impl ErrorApp {
             math: Preview::new(),
             #[cfg(not(target_arch = "wasm32"))]
             clipboard: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            mcp: crate::mcp::maybe_start(cc.egui_ctx.clone()),
             status: None,
             export_bar_width: 430.0,
             github_icon: None,
@@ -572,6 +590,171 @@ impl ErrorApp {
                 self.calc = None;
                 self.calc_error = Some(error);
             }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn poll_mcp(&mut self) {
+        let Some(mut mcp) = self.mcp.take() else {
+            return;
+        };
+        mcp.poll(|command| self.handle_mcp(command));
+        self.mcp = Some(mcp);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn handle_mcp(&mut self, command: crate::mcp::McpCommand) -> Result<serde_json::Value, String> {
+        use crate::mcp::McpCommand;
+        use serde_json::json;
+
+        match command {
+            McpCommand::GetState => {}
+            McpCommand::SetEquation { equation, syntax } => {
+                self.input = equation;
+                if let Some(syntax) = syntax {
+                    self.syntax = parse_mcp_syntax(&syntax)?;
+                }
+                self.parse();
+            }
+            McpCommand::SetSymbol {
+                name,
+                value,
+                uncertainty,
+            } => {
+                if value.is_none() && uncertainty.is_none() {
+                    return Err("provide a value, an uncertainty, or both".to_string());
+                }
+                let row = self
+                    .rows
+                    .iter_mut()
+                    .find(|row| row.name == name)
+                    .ok_or_else(|| {
+                        format!(
+                            "unknown symbol `{name}`; call get_state to list the current symbols"
+                        )
+                    })?;
+                if let Some(value) = value {
+                    row.value = value;
+                }
+                if let Some(uncertainty) = uncertainty {
+                    row.error = uncertainty;
+                }
+            }
+            McpCommand::Parse => self.parse(),
+            McpCommand::Calculate => self.calculate(),
+            McpCommand::SetTab { tab } => {
+                let tab = parse_mcp_tab(&tab)?;
+                if tab != self.tab {
+                    self.tab = tab;
+                    self.math.clear();
+                }
+            }
+            McpCommand::SetTheme { dark } => self.dark = dark,
+            McpCommand::ListExamples => {
+                let examples = EXAMPLES
+                    .iter()
+                    .enumerate()
+                    .map(|(index, example)| {
+                        json!({
+                            "index": index,
+                            "plain": example.plain,
+                            "latex": example.latex,
+                            "typst": example.typst,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(json!({ "examples": examples }));
+            }
+            McpCommand::LoadExample { index } => {
+                let example = EXAMPLES.get(index).ok_or_else(|| {
+                    format!("unknown example index {index}; call list_examples for valid indices")
+                })?;
+                self.input = example.source(self.syntax).to_string();
+                self.parse();
+            }
+            McpCommand::Export { format } => return self.mcp_export(&format),
+        }
+
+        Ok(self.mcp_state())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn mcp_state(&self) -> serde_json::Value {
+        use serde_json::json;
+
+        let formulas = self.parsed.as_ref().map(|parsed| {
+            json!({
+                "equation_latex": parsed.equation_latex.clone(),
+                "simplified_latex": parsed.equation_simplified_latex.clone(),
+                "error_basic_latex": parsed.error_basic_latex.clone(),
+                "error_simplified_latex": parsed.error_simplified_latex.clone(),
+                "error_construction_latex": parsed.error_construction_latex.clone(),
+                "parts_latex": parsed.diff_parts_latex.clone(),
+            })
+        });
+        let symbols = self
+            .rows
+            .iter()
+            .map(|row| {
+                json!({
+                    "name": row.name,
+                    "value": row.value,
+                    "uncertainty": row.error,
+                })
+            })
+            .collect::<Vec<_>>();
+        let result = self.calc.map(|calc| {
+            json!({
+                "value": calc.value,
+                "uncertainty": calc.error,
+            })
+        });
+        let active_formula_latex = self.parsed.as_ref().map(|parsed| match self.tab {
+            Tab::Simplified => parsed.error_simplified_latex.clone(),
+            Tab::Construction => parsed.error_construction_latex.clone(),
+            _ => parsed.error_basic_latex.clone(),
+        });
+
+        json!({
+            "equation": self.input,
+            "syntax": self.syntax.label(),
+            "tab": self.tab.label(),
+            "theme": if self.dark { "dark" } else { "light" },
+            "parsed": self.parsed.is_some(),
+            "parse_error": self.parse_error,
+            "symbols": symbols,
+            "result": result,
+            "calc_error": self.calc_error,
+            "formulas": formulas,
+            "active_formula_latex": active_formula_latex,
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn mcp_export(&mut self, format: &str) -> Result<serde_json::Value, String> {
+        use serde_json::json;
+
+        let parsed = self
+            .parsed
+            .clone()
+            .ok_or_else(|| "no parsed equation; call parse first".to_string())?;
+        let format = format.trim().to_ascii_lowercase();
+        match format.as_str() {
+            "latex" | "tex" => Ok(json!({
+                "format": "latex",
+                "content": export::latex_document(&parsed, self.calc),
+            })),
+            "typst" => Ok(json!({
+                "format": "typst",
+                "content": export::typst_document(&parsed, self.calc)?,
+            })),
+            "svg" => Ok(json!({
+                "format": "svg",
+                "content": self.math.svg(&parsed.equation_latex, 24, true)?,
+            })),
+            other => Err(format!(
+                "unknown export format `{other}`; use latex, typst, or svg"
+            )),
         }
     }
 
@@ -1768,6 +1951,8 @@ impl ErrorApp {
 impl eframe::App for ErrorApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_mcp();
         self.frame_ui(ui, &ctx);
         self.save_if_changed(frame.storage_mut());
     }
@@ -2427,9 +2612,34 @@ fn draw_clear_tag(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
     );
 }
 
-fn parse_number(input: &str) -> Option<f64> {
+pub(crate) fn parse_number(input: &str) -> Option<f64> {
     let value: f64 = input.trim().parse().ok()?;
     value.is_finite().then_some(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn parse_mcp_syntax(value: &str) -> Result<InputSyntax, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "plain" | "sympy" => Ok(InputSyntax::Plain),
+        "latex" | "tex" => Ok(InputSyntax::Latex),
+        "typst" => Ok(InputSyntax::Typst),
+        other => Err(format!(
+            "unknown syntax `{other}`; use plain, latex, or typst"
+        )),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_mcp_tab(value: &str) -> Result<Tab, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "basic" => Ok(Tab::Basic),
+        "simplified" => Ok(Tab::Simplified),
+        "parts" => Ok(Tab::Parts),
+        "construction" => Ok(Tab::Construction),
+        other => Err(format!(
+            "unknown tab `{other}`; use basic, simplified, parts, or construction"
+        )),
+    }
 }
 
 fn row_is_valid(row: &SymbolRow) -> bool {

@@ -136,8 +136,11 @@ release build with UPX:
 
 | Build | Before UPX | After UPX |
 |---|---:|---:|
-| default (`release`) | ~41 MB | ~12 MB |
-| `release-size` | ~22 MB | ~7.3 MB |
+| default (`release`) | ~46 MB | ~13 MB |
+
+`release-size` trades some speed for a smaller artifact; use
+`scripts/package-native.sh --size` if download size matters more than runtime
+speed.
 
 UPX is a distribution convenience, not a substitute for source size: avoid it
 for signed Windows/macOS builds and expect occasional antivirus false positives.
@@ -163,6 +166,8 @@ The web build does not use UPX; its transfer size is the Brotli-compressed wasm
 - Light/dark theme, live resizing, formulas that shrink to fit, and a compact
   layout for mobile-sized windows and browsers
 - Theme, input syntax, and the last equation are remembered between sessions
+- **Local MCP control** for desktop builds: drive the open app with `--mcp`, or
+  run a windowless MCP server with `--mcp-headless`
 
 ## Under the hood
 
@@ -197,6 +202,56 @@ This rewrite replaces that stack with one Rust binary:
 | Clipboard image | `wl-copy` / `xclip` shell-outs | `arboard` |
 | Equation input | plain SymPy notation | plain notation, **LaTeX math**, and **Typst math** |
 | Export | LaTeX, PDF via XeLaTeX | LaTeX, Typst, SVG, PNG, PDF |
+
+## MCP control
+
+Desktop builds include a local MCP server. It can drive the open app window, or
+run without a GUI at all.
+
+```sh
+# GUI + MCP
+cargo run --release -- --mcp
+
+# headless MCP, no window or display required
+cargo run --release -- --mcp-headless
+```
+
+The environment equivalents are `ERRORS_MCP=1` and `ERRORS_MCP_HEADLESS=1`.
+The Streamable HTTP endpoint is:
+
+```text
+http://127.0.0.1:8765/mcp
+```
+
+Override the address with `ERRORS_MCP_ADDR=127.0.0.1:9000`. The server is
+opt-in, binds to loopback only, and is not included in the web build. Headless
+mode uses the same calculator core and tool set without initializing eframe,
+wgpu, or a window, so it works over SSH and in CI. Point any Streamable HTTP MCP
+client at the endpoint above; no adapter process is needed.
+
+**Tools**
+
+| Tool | What it does |
+|---|---|
+| `get_state` | Current equation, syntax, symbols, tab, theme, formulas, and result |
+| `set_equation` | Set and parse plain, LaTeX, or Typst input |
+| `set_symbol` | Set a symbol's value and/or uncertainty |
+| `parse` | Reparse the current equation |
+| `calculate` | Compute the propagated value and uncertainty |
+| `set_tab` | Switch between Basic, Simplified, Parts, and Construction |
+| `set_theme` | Switch dark/light mode |
+| `list_examples` | List the built-in examples |
+| `load_example` | Load a built-in example by index |
+| `export` | Return a complete LaTeX or Typst document, or SVG source |
+
+Typical agent flow:
+
+```text
+set_equation  {"equation":"rho=m_i/V_gamma","syntax":"plain"}
+set_symbol    {"name":"m_i","value":"20","uncertainty":"0.1"}
+set_symbol    {"name":"V_gamma","value":"1e-3","uncertainty":"5e-5"}
+calculate
+```
 
 ## History
 
@@ -292,6 +347,8 @@ src/
   export.rs        LaTeX/Typst documents, SVG/PNG/PDF export
   preview.rs       Typst preview rendering and error reporting
   typstview.rs     adapter for `typst-equations-egui` (preview, SVG, PNG)
+  mcp.rs           local MCP server and GUI command bridge
+  mcp/headless.rs  windowless MCP calculator state
   web.rs           wasm-bindgen entry point (browser only)
 docs/
   screenshots/     README screenshots

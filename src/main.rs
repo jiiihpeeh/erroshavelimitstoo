@@ -1,7 +1,18 @@
 #[cfg(not(target_arch = "wasm32"))]
 use erroshavelimitstoo::app::ErrorApp;
+#[cfg(not(target_arch = "wasm32"))]
+use erroshavelimitstoo::mcp;
 
 fn main() -> eframe::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if mcp::headless_requested() {
+        if let Err(error) = mcp::run_headless() {
+            eprintln!("MCP headless server failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     // Use the session's native Wayland compositor when one is available and
     // fall back to X11/XWayland automatically.  A few broken Wayland/EGL
     // drivers exist; ERRORS_FORCE_X11=1 keeps the old XWayland workaround.
