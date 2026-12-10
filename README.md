@@ -137,6 +137,7 @@ release build with UPX:
 | Build | Before UPX | After UPX |
 |---|---:|---:|
 | default (`release`) | ~46 MB | ~13 MB |
+| `release-size` | ~24 MB | ~7.8 MB |
 
 `release-size` trades some speed for a smaller artifact; use
 `scripts/package-native.sh --size` if download size matters more than runtime
