@@ -28,6 +28,20 @@ paper — without Python, a browser runtime, or a pile of services.
 > Status: **0.6.5** (pre-1.0). The core calculation, rendering, and exports are
 > ready; UI details may still change.
 
+## Preface for the player
+
+Every measurement is a claim with a shadow: the part of the number you do not
+know. *Errors Have Limits Too* is a place to play with that shadow.
+
+Give it an equation and the uncertainty in each input. It differentiates
+symbolically, propagates the errors, and shows not only the answer but the
+machinery behind it — which terms dominate, where the sensitivity comes from,
+and how the pieces combine.
+
+There is no account, no server round-trip, no Python environment, and no hidden
+web view. You bring the equation; the app does the bookkeeping. The rest is
+yours to explore.
+
 ## Why it exists
 
 Most uncertainty calculators are wrappers around SymPy, a JavaScript math
