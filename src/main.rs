@@ -2,14 +2,11 @@
 use erroshavelimitstoo::app::ErrorApp;
 
 fn main() -> eframe::Result<()> {
-    // On Linux systems that offer XWayland, prefer X11 by default.  The
-    // Wayland + GLX/NVIDIA combination can fail to receive frame callbacks and
-    // spin at 100% CPU even while idle; XWayland is stable and visually
-    // identical for this app.  Set ERRORS_FORCE_WAYLAND=1 to opt in to native
-    // Wayland (Wayland-only sessions use it automatically because DISPLAY is
-    // unset).
+    // Use the session's native Wayland compositor when one is available and
+    // fall back to X11/XWayland automatically.  A few broken Wayland/EGL
+    // drivers exist; ERRORS_FORCE_X11=1 keeps the old XWayland workaround.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("ERRORS_FORCE_WAYLAND").is_none() && std::env::var_os("DISPLAY").is_some() {
+    if std::env::var_os("ERRORS_FORCE_X11").is_some() {
         std::env::remove_var("WAYLAND_DISPLAY");
         std::env::remove_var("WAYLAND_SOCKET");
     }
@@ -18,9 +15,7 @@ fn main() -> eframe::Result<()> {
         .with_title("Errors Have Limits Too")
         .with_inner_size([980.0, 900.0])
         .with_min_inner_size([480.0, 640.0]);
-    if let Ok(icon) =
-        eframe::icon_data::from_png_bytes(include_bytes!("../web/icon-192.png"))
-    {
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../web/icon-192.png")) {
         viewport = viewport.with_icon(icon);
     }
 

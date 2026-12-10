@@ -5,7 +5,7 @@ calculator.
 
 **Try it in the browser:** <https://jiiihpeeh.github.io/erroshavelimitstoo/>
 
-Status: **0.6.2** — pre-1.0. The core calculation, LaTeX/Typst input, native
+Status: **0.6.3** — pre-1.0. The core calculation, LaTeX/Typst input, native
 rendering and exports are usable; the UI and behavior may still change.
 
 The whole numerical and rendering pipeline now runs in-process:
@@ -34,10 +34,10 @@ cargo run --release
 ```
 
 For Linux desktop builds, the usual X11/Wayland development packages and an
-OpenGL driver are enough. On Linux the app prefers XWayland when `DISPLAY` is
-available because the Wayland/EGL path on some NVIDIA systems fails to receive
-frame callbacks and spins at idle; set `ERRORS_FORCE_WAYLAND=1` to opt in to
-native Wayland. Wayland-only sessions use native Wayland automatically.
+OpenGL driver are enough. On Linux the app uses the session's native Wayland
+compositor when available and falls back to X11/XWayland automatically. If a
+broken Wayland/EGL driver prevents the app from starting or idling correctly,
+set `ERRORS_FORCE_X11=1` to force XWayland.
 
 PDF export picks the first available engine from XeLaTeX, LuaLaTeX, PDFLaTeX
 and Typst. SVG, PNG, LaTeX and Typst export need nothing external.
@@ -71,8 +71,8 @@ build does not use UPX; its transfer size is the Brotli-compressed wasm
 Pushing a `v*` tag triggers `.github/workflows/release.yml`:
 
 ```sh
-git tag v0.6.2
-git push origin v0.6.2
+git tag v0.6.3
+git push origin v0.6.3
 ```
 
 The workflow builds and publishes:
