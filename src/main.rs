@@ -17,7 +17,7 @@ fn main() -> eframe::Result<()> {
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("Errors Have Limits Too")
         .with_inner_size([980.0, 900.0])
-        .with_min_inner_size([360.0, 520.0]);
+        .with_min_inner_size([480.0, 640.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../web/icon-192.png"))
     {

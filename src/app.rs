@@ -1,7 +1,9 @@
 //! The egui front end, styled after the original Chakra/Tauri app.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use eframe::egui::{
     self, Align, Color32, Key, Layout, Margin, Response, RichText, ScrollArea, Stroke, TextEdit,
@@ -277,6 +279,12 @@ pub struct ErrorApp {
     github_icon: Option<egui::TextureHandle>,
     compact: bool,
     content_width: f32,
+    #[cfg(not(target_arch = "wasm32"))]
+    last_content_size: Vec2,
+    #[cfg(not(target_arch = "wasm32"))]
+    last_resize_at: Instant,
+    #[cfg(not(target_arch = "wasm32"))]
+    resizing: bool,
 }
 
 impl ErrorApp {
@@ -311,6 +319,12 @@ impl ErrorApp {
             github_icon: None,
             compact: false,
             content_width: 800.0,
+            #[cfg(not(target_arch = "wasm32"))]
+            last_content_size: Vec2::ZERO,
+            #[cfg(not(target_arch = "wasm32"))]
+            last_resize_at: Instant::now(),
+            #[cfg(not(target_arch = "wasm32"))]
+            resizing: false,
         };
         app.apply_theme(&cc.egui_ctx);
         app.parse();
@@ -562,11 +576,49 @@ impl ErrorApp {
     }
 
     fn frame_ui(&mut self, root: &mut egui::Ui, ctx: &egui::Context) {
-        let compact = ctx.content_rect().width() < COMPACT_WIDTH;
-        if compact != self.compact {
-            self.compact = compact;
-            self.update_compact_style(ctx);
+        let content_size = ctx.content_rect().size();
+        #[cfg(target_arch = "wasm32")]
+        {
+            let compact = content_size.x < COMPACT_WIDTH;
+            if compact != self.compact {
+                self.compact = compact;
+                self.update_compact_style(ctx);
+            }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.last_content_size == Vec2::ZERO {
+                self.last_content_size = content_size;
+                self.compact = content_size.x < COMPACT_WIDTH;
+                self.update_compact_style(ctx);
+            } else if (content_size - self.last_content_size).length() > 0.5 {
+                self.last_content_size = content_size;
+                self.last_resize_at = Instant::now();
+                self.resizing = true;
+                // Downgrade immediately: the compact layout is safe at any
+                // width, while the fixed-width desktop rows are not meant for
+                // narrow windows.  Upgrading waits for the resize to settle.
+                if content_size.x < COMPACT_WIDTH && !self.compact {
+                    self.compact = true;
+                    self.update_compact_style(ctx);
+                }
+                ctx.request_repaint_after(Duration::from_millis(50));
+            } else if self.resizing {
+                let elapsed = self.last_resize_at.elapsed();
+                if elapsed >= Duration::from_millis(140) {
+                    self.resizing = false;
+                    let compact = content_size.x < COMPACT_WIDTH;
+                    if compact != self.compact {
+                        self.compact = compact;
+                        self.update_compact_style(ctx);
+                    }
+                    ctx.request_repaint();
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(140) - elapsed);
+                }
+            }
+        }
+        let compact = self.compact;
 
         let theme_mix = ctx.animate_bool_with_time_and_easing(
             egui::Id::new("theme-blend"),
@@ -1404,7 +1456,13 @@ impl ErrorApp {
                     .corner_radius(5)
                     .inner_margin(Margin::symmetric(8, 8))
                     .show(ui, |ui| {
-                        math.show_inline(ui, &symbol.latex, 18);
+                        math.show_with_max_width(
+                            ui,
+                            &symbol.latex,
+                            18,
+                            false,
+                            Some(ui.available_width()),
+                        );
                         ui.add_space(4.0);
                         let gap = ui.spacing().item_spacing.x;
                         let column_width = ((ui.available_width() - gap) / 2.0).max(72.0);
@@ -1538,7 +1596,13 @@ impl ErrorApp {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.add_space(pad);
-                            let response = math.show_inline(ui, &symbol.latex, 18);
+                            let response = math.show_with_max_width(
+                                ui,
+                                &symbol.latex,
+                                18,
+                                false,
+                                Some((variable_width - 8.0).max(20.0)),
+                            );
                             ui.add_space((variable_width - response.rect.width()).max(8.0));
                             let value_valid = parse_number(&row.value).is_some_and(|v| v >= 0.0);
                             let value_response = ui.add_sized(
@@ -1566,7 +1630,13 @@ impl ErrorApp {
                             changed |= value_response.changed();
 
                             ui.add_space(pair_gap);
-                            let response = math.show_inline(ui, &symbol.error_latex, 18);
+                            let response = math.show_with_max_width(
+                                ui,
+                                &symbol.error_latex,
+                                18,
+                                false,
+                                Some((variable_width - 8.0).max(20.0)),
+                            );
                             ui.add_space((variable_width - response.rect.width()).max(8.0));
                             let error_valid = parse_number(&row.error).is_some_and(|e| e >= 0.0);
                             let error_response = ui.add_sized(

@@ -1,6 +1,6 @@
 [package]
 name = "erroshavelimitstoo"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 rust-version = "1.99"
 description = "Native error-propagation calculator with symbolic math and Typst rendering in Rust"
@@ -26,6 +26,7 @@ symplex = "0.60.1"
 tex2typst-rs = "0.4.1"
 
 typst-equations-egui = { git = "https://github.com/jiiihpeeh/typst-equations-egui", tag = "v0.4.2" }
+web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
