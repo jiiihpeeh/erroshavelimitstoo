@@ -276,6 +276,7 @@ pub struct ErrorApp {
     export_bar_width: f32,
     github_icon: Option<egui::TextureHandle>,
     compact: bool,
+    content_width: f32,
 }
 
 impl ErrorApp {
@@ -309,6 +310,7 @@ impl ErrorApp {
             export_bar_width: 430.0,
             github_icon: None,
             compact: false,
+            content_width: 800.0,
         };
         app.apply_theme(&cc.egui_ctx);
         app.parse();
@@ -404,17 +406,7 @@ impl ErrorApp {
         ctx.set_theme(theme);
         ctx.set_visuals(visuals);
         ctx.style_mut_of(theme, |style| {
-            style.spacing.item_spacing = if self.compact {
-                Vec2::new(6.0, 6.0)
-            } else {
-                Vec2::new(8.0, 8.0)
-            };
-            style.spacing.button_padding = if self.compact {
-                Vec2::new(10.0, 8.0)
-            } else {
-                Vec2::new(12.0, 6.0)
-            };
-            style.spacing.interact_size.y = if self.compact { 36.0 } else { 30.0 };
+            self.apply_spacing(style);
             style
                 .text_styles
                 .insert(egui::TextStyle::Heading, egui::FontId::proportional(22.0));
@@ -430,6 +422,32 @@ impl ErrorApp {
         });
     }
 
+    fn apply_spacing(&self, style: &mut egui::Style) {
+        style.spacing.item_spacing = if self.compact {
+            Vec2::new(6.0, 6.0)
+        } else {
+            Vec2::new(8.0, 8.0)
+        };
+        style.spacing.button_padding = if self.compact {
+            Vec2::new(10.0, 8.0)
+        } else {
+            Vec2::new(12.0, 6.0)
+        };
+        style.spacing.interact_size.y = if self.compact { 36.0 } else { 30.0 };
+    }
+
+    fn update_compact_style(&self, ctx: &egui::Context) {
+        let theme = if self.theme_mix >= 0.5 {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        ctx.style_mut_of(theme, |style| self.apply_spacing(style));
+        // A layout switch changes the content height; make sure the next frame
+        // is drawn even when the resize event itself has already been handled.
+        ctx.request_repaint();
+    }
+
     fn card(&self) -> egui::Frame {
         let p = self.palette();
         egui::Frame::new()
@@ -437,6 +455,14 @@ impl ErrorApp {
             .stroke(Stroke::new(1.0, p.border))
             .corner_radius(10)
             .inner_margin(Margin::same(if self.compact { 12 } else { 16 }))
+    }
+
+    fn inset_width(&self, margin: f32) -> f32 {
+        (self.content_width - 2.0 * margin).max(80.0)
+    }
+
+    fn card_width(&self) -> f32 {
+        self.inset_width(if self.compact { 12.0 } else { 16.0 })
     }
 
     fn set_status(&mut self, message: impl Into<String>, error: bool) {
@@ -539,7 +565,7 @@ impl ErrorApp {
         let compact = ctx.content_rect().width() < COMPACT_WIDTH;
         if compact != self.compact {
             self.compact = compact;
-            self.apply_theme(ctx);
+            self.update_compact_style(ctx);
         }
 
         let theme_mix = ctx.animate_bool_with_time_and_easing(
@@ -639,6 +665,7 @@ impl ErrorApp {
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        self.content_width = ui.available_width();
                         self.input_card(ui);
                         if let Some(error) = self.parse_error.clone() {
                             self.error_card(ui, &error);
@@ -733,6 +760,7 @@ impl ErrorApp {
         let mut parse_clicked = false;
         let mut clear_clicked = false;
         let mut example: Option<(String, InputSyntax)> = None;
+        let frame_width = self.inset_width(if self.compact { 10.0 } else { 12.0 });
 
         egui::Frame::new()
             .fill(p.input_panel)
@@ -740,6 +768,8 @@ impl ErrorApp {
             .corner_radius(10)
             .inner_margin(Margin::same(if self.compact { 10 } else { 12 }))
             .show(ui, |ui| {
+                ui.set_width(frame_width);
+                ui.set_max_width(frame_width);
                 if self.compact {
                     ui.label(RichText::new("Insert an equation").strong().color(p.text));
                     ui.add_space(2.0);
@@ -772,7 +802,7 @@ impl ErrorApp {
                             &p,
                             |ui| {
                                 ui.set_max_width(
-                                    (ui.ctx().content_rect().width() - 32.0).min(430.0),
+                                    (ui.ctx().content_rect().width() - 32.0).clamp(120.0, 430.0),
                                 );
                                 ui.label(
                                     RichText::new(format!("{} examples", self.syntax.label()))
@@ -823,7 +853,7 @@ impl ErrorApp {
                             &p,
                             |ui| {
                                 ui.set_max_width(
-                                    (ui.ctx().content_rect().width() - 32.0).min(430.0),
+                                    (ui.ctx().content_rect().width() - 32.0).clamp(120.0, 430.0),
                                 );
                                 ui.label(
                                     RichText::new(format!("{} examples", self.syntax.label()))
@@ -915,6 +945,7 @@ impl ErrorApp {
 
     fn error_card(&mut self, ui: &mut egui::Ui, message: &str) {
         let p = self.palette();
+        let width = self.inset_width(if self.compact { 10.0 } else { 12.0 });
         egui::Frame::new()
             .fill(if self.dark {
                 Color32::from_rgb(60, 32, 34)
@@ -925,6 +956,8 @@ impl ErrorApp {
             .corner_radius(10)
             .inner_margin(Margin::same(if self.compact { 10 } else { 12 }))
             .show(ui, |ui| {
+                ui.set_width(width);
+                ui.set_max_width(width);
                 ui.label(
                     RichText::new("Could not parse the equation")
                         .strong()
@@ -951,7 +984,9 @@ impl ErrorApp {
                     156.0,
                     &p,
                     |ui| {
-                        ui.set_max_width((ui.ctx().content_rect().width() - 32.0).min(320.0));
+                        ui.set_max_width(
+                            (ui.ctx().content_rect().width() - 32.0).clamp(160.0, 320.0),
+                        );
                         if let Some(selected) = export_menu_items(ui, true) {
                             action = Some(selected);
                         }
@@ -1162,8 +1197,10 @@ impl ErrorApp {
         };
         let equation = parsed.equation_latex.clone();
         let simplified = parsed.equation_simplified_latex.clone();
+        let width = self.card_width();
         self.card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(width);
+            ui.set_max_width(width);
             ui.vertical_centered(|ui| {
                 ui.label(
                     RichText::new("Parsed Equation")
@@ -1171,11 +1208,15 @@ impl ErrorApp {
                         .strong()
                         .color(p.muted),
                 );
-                let response = self.math.show(ui, &equation, 28, true);
+                let response = self
+                    .math
+                    .show_with_max_width(ui, &equation, 28, true, Some(width));
                 formula_context_menu(ui, &response, &equation, &p, None);
                 if let Some(simplified) = simplified {
                     ui.label(RichText::new("Simplified").small().color(p.muted));
-                    let response = self.math.show(ui, &simplified, 22, true);
+                    let response =
+                        self.math
+                            .show_with_max_width(ui, &simplified, 22, true, Some(width));
                     formula_context_menu(ui, &response, &simplified, &p, None);
                 }
             });
@@ -1259,25 +1300,33 @@ impl ErrorApp {
         };
 
         let mut action = None;
+        let width = self.card_width();
         self.card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(width);
+            ui.set_max_width(width);
             if self.tab == Tab::Parts {
                 if parts.is_empty() {
                     ui.label(RichText::new("This equation has no variables.").color(p.muted));
                 }
                 for (index, part) in parts.iter().enumerate() {
                     let part_formula = format!("\\Delta_{{{}}} = {part}", index + 1);
-                    let response = self.math.show(ui, &part_formula, 21, true);
+                    let response =
+                        self.math
+                            .show_with_max_width(ui, &part_formula, 21, true, Some(width));
                     formula_context_menu(ui, &response, &part_formula, &p, None);
                 }
                 if !part_sum.is_empty() {
                     ui.separator();
-                    let response = self.math.show(ui, &part_sum, 21, true);
+                    let response =
+                        self.math
+                            .show_with_max_width(ui, &part_sum, 21, true, Some(width));
                     formula_context_menu(ui, &response, &part_sum, &p, None);
                 }
             } else {
                 ui.vertical_centered(|ui| {
-                    let response = self.math.show(ui, &formula, 28, true);
+                    let response =
+                        self.math
+                            .show_with_max_width(ui, &formula, 28, true, Some(width));
                     formula_context_menu(ui, &response, &formula, &p, Some(&mut action));
                 });
                 if self.tab == Tab::Simplified
@@ -1335,8 +1384,10 @@ impl ErrorApp {
     fn compact_symbol_table(&mut self, ui: &mut egui::Ui, symbols: &[SymbolDef]) {
         let p = self.palette();
         let mut changed = false;
+        let width = self.card_width();
         self.card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(width);
+            ui.set_max_width(width);
             ui.label(
                 RichText::new("Variables and uncertainties")
                     .strong()
@@ -1449,8 +1500,10 @@ impl ErrorApp {
         }
 
         let mut changed = false;
+        let width = self.card_width();
         self.card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(width);
+            ui.set_max_width(width);
             ui.label(
                 RichText::new("Variables and uncertainties")
                     .strong()
@@ -1602,16 +1655,20 @@ impl ErrorApp {
         };
         let latex = parsed.result_latex(calc);
         let raw = format!("value = {:?}   uncertainty = {:?}", calc.value, calc.error);
+        let width = self.inset_width(if self.compact { 12.0 } else { 16.0 });
         egui::Frame::new()
             .fill(p.result_bg)
             .stroke(Stroke::new(1.0, p.result_border))
             .corner_radius(10)
             .inner_margin(Margin::same(if self.compact { 12 } else { 16 }))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+                ui.set_width(width);
+                ui.set_max_width(width);
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("Result").strong().color(p.result_text));
-                    let response = self.math.show(ui, &latex, 26, true);
+                    let response = self
+                        .math
+                        .show_with_max_width(ui, &latex, 26, true, Some(width));
                     formula_context_menu(ui, &response, &latex, &p, None);
                     let raw_response =
                         ui.add(egui::Label::new(RichText::new(&raw).small().color(p.muted)).wrap());

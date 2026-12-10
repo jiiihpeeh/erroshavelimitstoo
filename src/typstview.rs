@@ -79,11 +79,67 @@ impl TypstMathView {
         size: u32,
         display: bool,
     ) -> Result<Response, String> {
+        self.show_with_max_width(ui, latex, size, display, None)
+    }
+
+    pub fn show_with_max_width(
+        &mut self,
+        ui: &mut Ui,
+        latex: &str,
+        size: u32,
+        display: bool,
+        max_width: Option<f32>,
+    ) -> Result<Response, String> {
         let math = self.typst_math(latex)?;
         let renderer = self.renderer.as_mut().map_err(|error| error.clone())?;
-        renderer
-            .paint(ui, &math, &Self::options(size, display))
-            .map_err(|error| error.to_string())
+        let Some(max_width) = max_width.filter(|w| w.is_finite() && *w > 0.0) else {
+            return renderer
+                .paint(ui, &math, &Self::options(size, display))
+                .map_err(|error| error.to_string());
+        };
+
+        // Lay out at the natural size and fit the actual painted bounds.  The
+        // renderer's own max_width uses its scene size, which can understate
+        // the ink extent of fraction-heavy formulas and let them overflow the
+        // layout (and feed back into the width on the next frame).
+        let mut options = Self::options(size, display);
+        options.color = Some(ui.visuals().text_color());
+        let rendered = renderer
+            .render(&math, &options)
+            .map_err(|error| error.to_string())?;
+        let bounds = rendered
+            .shapes
+            .iter()
+            .fold(egui::Rect::NOTHING, |rect, shape| {
+                rect.union(shape.visual_bounding_rect())
+            });
+        if !bounds.is_finite() || bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+            return renderer
+                .paint(ui, &math, &Self::options(size, display))
+                .map_err(|error| error.to_string());
+        }
+
+        let padding = 2.0;
+        let usable = (max_width - padding * 2.0).max(1.0);
+        let factor = if bounds.width() > usable {
+            usable / bounds.width()
+        } else {
+            1.0
+        };
+        let size = bounds.size() * factor + egui::Vec2::splat(padding * 2.0);
+        let mut shapes = rendered.shapes;
+        for shape in &mut shapes {
+            if factor < 1.0 {
+                shape.transform(egui::emath::TSTransform::new(egui::Vec2::ZERO, factor));
+            }
+            shape.translate(-bounds.min.to_vec2() * factor + egui::Vec2::splat(padding));
+        }
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+        for mut shape in shapes {
+            shape.translate(rect.min.to_vec2());
+            ui.painter().add(shape);
+        }
+        Ok(response)
     }
 
     pub fn show_inline(&mut self, ui: &mut Ui, latex: &str, size: u32) -> Result<Response, String> {

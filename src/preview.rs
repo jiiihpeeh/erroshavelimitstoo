@@ -42,8 +42,19 @@ impl Preview {
     }
 
     pub fn show(&mut self, ui: &mut Ui, latex: &str, size: u32, display: bool) -> Response {
+        self.show_with_max_width(ui, latex, size, display, None)
+    }
+
+    pub fn show_with_max_width(
+        &mut self,
+        ui: &mut Ui,
+        latex: &str,
+        size: u32,
+        display: bool,
+        max_width: Option<f32>,
+    ) -> Response {
         let typst = self.typst.get_or_insert_with(TypstMathView::new);
-        match typst.show(ui, latex, size, display) {
+        match typst.show_with_max_width(ui, latex, size, display, max_width) {
             Ok(response) => {
                 self.last_error = None;
                 response
