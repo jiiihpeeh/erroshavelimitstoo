@@ -5,7 +5,7 @@ calculator.
 
 **Try it in the browser:** <https://jiiihpeeh.github.io/erroshavelimitstoo/>
 
-Status: **0.6.3** — pre-1.0. The core calculation, LaTeX/Typst input, native
+Status: **0.6.4** — pre-1.0. The core calculation, LaTeX/Typst input, native
 rendering and exports are usable; the UI and behavior may still change.
 
 The whole numerical and rendering pipeline now runs in-process:
@@ -71,8 +71,8 @@ build does not use UPX; its transfer size is the Brotli-compressed wasm
 Pushing a `v*` tag triggers `.github/workflows/release.yml`:
 
 ```sh
-git tag v0.6.3
-git push origin v0.6.3
+git tag v0.6.4
+git push origin v0.6.4
 ```
 
 The workflow builds and publishes:
@@ -84,6 +84,15 @@ The workflow builds and publishes:
 The AppImage uses the system X11/Wayland/OpenGL libraries; the tarball is the
 most portable Linux artifact. The workflow can also be run manually to produce
 artifacts without publishing a release.
+
+On Wayland the compositor does not take a window icon from the application;
+it looks up the icon through the `.desktop` file matching the window's
+`app_id` (`erroshavelimitstoo`). The tarball includes
+`erroshavelimitstoo.desktop`, `erroshavelimitstoo.png` and an `install.sh`
+helper. Run `./install.sh` to install them into `~/.local`. The script points
+the desktop entry at the installed icon with an absolute path, which KDE
+Wayland needs when a newly installed user icon is not yet in its icon-theme
+cache. The AppImage bundles the same desktop entry and icon.
 
 ## Features
 

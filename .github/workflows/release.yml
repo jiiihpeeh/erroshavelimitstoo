@@ -47,7 +47,10 @@ jobs:
           name="erroshavelimitstoo-${version}-linux-x86_64"
           mkdir -p "dist/${name}"
           install -m 755 target/release/erroshavelimitstoo "dist/${name}/erroshavelimitstoo"
-          install -m 644 README.md LICENSE web/icon-512.png "dist/${name}/"
+          install -m 644 README.md LICENSE "dist/${name}/"
+          install -m 644 web/icon-512.png "dist/${name}/erroshavelimitstoo.png"
+          install -m 644 packaging/erroshavelimitstoo.desktop "dist/${name}/"
+          install -m 755 packaging/install.sh "dist/${name}/install.sh"
           tar -C dist -czf "dist/${name}.tar.gz" "${name}"
 
       - name: Package AppImage
@@ -62,17 +65,8 @@ jobs:
           install -m 644 web/icon-512.png "$appdir/erroshavelimitstoo.png"
           install -m 644 web/icon-512.png "$appdir/usr/share/icons/hicolor/512x512/apps/erroshavelimitstoo.png"
           ln -sf erroshavelimitstoo.png "$appdir/.DirIcon"
-          cat > "$appdir/erroshavelimitstoo.desktop" <<'EOF'
-          [Desktop Entry]
-          Type=Application
-          Name=Errors Have Limits Too
-          Comment=Symbolic error propagation calculator
-          Exec=erroshavelimitstoo
-          Icon=erroshavelimitstoo
-          Categories=Education;Utility;
-          Terminal=false
-          EOF
-          cp "$appdir/erroshavelimitstoo.desktop" "$appdir/usr/share/applications/"
+          install -m 644 packaging/erroshavelimitstoo.desktop "$appdir/erroshavelimitstoo.desktop"
+          install -m 644 packaging/erroshavelimitstoo.desktop "$appdir/usr/share/applications/erroshavelimitstoo.desktop"
           cat > "$appdir/AppRun" <<'EOF'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"

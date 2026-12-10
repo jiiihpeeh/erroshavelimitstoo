@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Errors Have Limits Too
+Comment=Symbolic error propagation calculator
+Exec=erroshavelimitstoo
+Icon=erroshavelimitstoo
+Terminal=false
+Categories=Education;Utility;
+Keywords=error;uncertainty;latex;typst;calculator;
+StartupWMClass=erroshavelimitstoo
