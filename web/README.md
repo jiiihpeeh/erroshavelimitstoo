@@ -28,7 +28,9 @@ The browser build runs the same egui/symplex/Typst pipeline compiled to
 WebAssembly, including Typst SVG and PNG exports. PDF export is excluded because
 it relies on an external TeX or Typst command-line tool. LaTeX, Typst, SVG and
 PNG downloads work through the browser; image-to-clipboard is unavailable,
-while text clipboard copying uses the browser clipboard API.
+while text clipboard copying uses the browser clipboard API. The UI switches to
+a compact, touch-friendly layout below 720 CSS pixels and scrolls vertically on
+phones.
 
 ## GitHub Pages
 

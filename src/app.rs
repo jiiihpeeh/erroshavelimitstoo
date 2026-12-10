@@ -13,6 +13,7 @@ use crate::preview::Preview;
 use crate::propagation::{self, CalcResult, InputSyntax, ParsedEquation, SymbolDef};
 
 const THEME_ANIMATION_SECS: f32 = 0.45;
+const COMPACT_WIDTH: f32 = 720.0;
 
 const GITHUB_REPO_URL: &str = "https://github.com/jiiihpeeh/erroshavelimitstoo";
 const GITHUB_ICON_EDGE: usize = 96;
@@ -274,6 +275,7 @@ pub struct ErrorApp {
     status: Option<Status>,
     export_bar_width: f32,
     github_icon: Option<egui::TextureHandle>,
+    compact: bool,
 }
 
 impl ErrorApp {
@@ -306,6 +308,7 @@ impl ErrorApp {
             status: None,
             export_bar_width: 430.0,
             github_icon: None,
+            compact: false,
         };
         app.apply_theme(&cc.egui_ctx);
         app.parse();
@@ -401,9 +404,17 @@ impl ErrorApp {
         ctx.set_theme(theme);
         ctx.set_visuals(visuals);
         ctx.style_mut_of(theme, |style| {
-            style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-            style.spacing.button_padding = Vec2::new(12.0, 6.0);
-            style.spacing.interact_size.y = 30.0;
+            style.spacing.item_spacing = if self.compact {
+                Vec2::new(6.0, 6.0)
+            } else {
+                Vec2::new(8.0, 8.0)
+            };
+            style.spacing.button_padding = if self.compact {
+                Vec2::new(10.0, 8.0)
+            } else {
+                Vec2::new(12.0, 6.0)
+            };
+            style.spacing.interact_size.y = if self.compact { 36.0 } else { 30.0 };
             style
                 .text_styles
                 .insert(egui::TextStyle::Heading, egui::FontId::proportional(22.0));
@@ -425,7 +436,7 @@ impl ErrorApp {
             .fill(p.card)
             .stroke(Stroke::new(1.0, p.border))
             .corner_radius(10)
-            .inner_margin(Margin::same(16))
+            .inner_margin(Margin::same(if self.compact { 12 } else { 16 }))
     }
 
     fn set_status(&mut self, message: impl Into<String>, error: bool) {
@@ -525,6 +536,12 @@ impl ErrorApp {
     }
 
     fn frame_ui(&mut self, root: &mut egui::Ui, ctx: &egui::Context) {
+        let compact = ctx.content_rect().width() < COMPACT_WIDTH;
+        if compact != self.compact {
+            self.compact = compact;
+            self.apply_theme(ctx);
+        }
+
         let theme_mix = ctx.animate_bool_with_time_and_easing(
             egui::Id::new("theme-blend"),
             self.dark,
@@ -549,32 +566,45 @@ impl ErrorApp {
                 egui::Frame::new()
                     .fill(p.card)
                     .stroke(Stroke::new(1.0, p.border))
-                    .inner_margin(Margin::symmetric(20, 12)),
+                    .inner_margin(Margin::symmetric(
+                        if compact { 12 } else { 20 },
+                        if compact { 10 } else { 12 },
+                    )),
             )
             .show(root, |ui| {
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
+                    if compact {
                         ui.label(
                             RichText::new("Errors Have Limits Too")
-                                .size(21.0)
+                                .size(19.0)
                                 .strong()
                                 .color(p.text),
                         );
-                        ui.label(
-                            RichText::new(
-                                "symbolic error propagation · native Rust · no Python, no web view",
-                            )
-                            .small()
-                            .color(p.muted),
-                        );
-                    });
+                    } else {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new("Errors Have Limits Too")
+                                    .size(21.0)
+                                    .strong()
+                                    .color(p.text),
+                            );
+                            ui.label(
+                                RichText::new(
+                                    "symbolic error propagation · native Rust · no Python, no web view",
+                                )
+                                .small()
+                                .color(p.muted),
+                            );
+                        });
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let response = theme_switch(ui, self.dark, self.theme_mix, p.accent)
-                            .on_hover_text(if self.dark {
-                                "Switch to light mode"
-                            } else {
-                                "Switch to dark mode"
-                            });
+                        let response =
+                            theme_switch(ui, self.dark, self.theme_mix, p.accent, compact)
+                                .on_hover_text(if self.dark {
+                                    "Switch to light mode"
+                                } else {
+                                    "Switch to dark mode"
+                                });
                         let activated = response.clicked()
                             || (response.has_focus()
                                 && ctx.input(|input| {
@@ -600,7 +630,11 @@ impl ErrorApp {
             });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(p.panel).inner_margin(Margin::same(16)))
+            .frame(
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(Margin::same(if compact { 10 } else { 16 })),
+            )
             .show(root, |ui| {
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -629,9 +663,11 @@ impl ErrorApp {
                         ui.add_space(18.0);
                         ui.separator();
                         ui.label(
-                            RichText::new(
-                                "symplex for symbolic math · Typst for native vector typesetting · egui for the UI",
-                            )
+                            RichText::new(if compact {
+                                "symplex · Typst · egui"
+                            } else {
+                                "symplex for symbolic math · Typst for native vector typesetting · egui for the UI"
+                            })
                             .small()
                             .color(p.muted),
                         );
@@ -649,6 +685,49 @@ impl ErrorApp {
         }
     }
 
+    fn equation_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        width: f32,
+        height: f32,
+        p: &Palette,
+    ) -> (Response, bool, bool) {
+        let hint = default_input(self.syntax);
+        let (response, cleared) = styled_text_field(
+            ui,
+            &mut self.input,
+            width,
+            height,
+            p.text,
+            p.input_bg,
+            p.border,
+            p.accent,
+            Some(hint),
+        );
+        let input_snapshot = self.input.clone();
+        let mut parse = false;
+        let mut clear = cleared;
+        styled_context_menu(&response, p, |ui| {
+            if ui.button("Copy equation").clicked() {
+                ui.ctx().copy_text(input_snapshot.clone());
+                ui.close();
+            }
+            if ui.button("Parse equation").clicked() {
+                parse = true;
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Clear equation").clicked() {
+                clear = true;
+                ui.close();
+            }
+        });
+        if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+            parse = true;
+        }
+        (response, parse, clear)
+    }
+
     fn input_card(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         let mut parse_clicked = false;
@@ -659,108 +738,168 @@ impl ErrorApp {
             .fill(p.input_panel)
             .stroke(Stroke::new(1.0, p.border))
             .corner_radius(10)
-            .inner_margin(Margin::same(12))
+            .inner_margin(Margin::same(if self.compact { 10 } else { 12 }))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                if self.compact {
                     ui.label(RichText::new("Insert an equation").strong().color(p.text));
-                    let width = (ui.available_width() - 400.0).max(170.0);
-                    let hint = default_input(self.syntax);
-                    let (response, cleared) = styled_text_field(
-                        ui,
-                        &mut self.input,
-                        width,
-                        32.0,
-                        p.text,
-                        p.input_bg,
-                        p.border,
-                        p.accent,
-                        Some(hint),
-                    );
-                    if cleared {
-                        clear_clicked = true;
-                    }
-                    let input_snapshot = self.input.clone();
-                    styled_context_menu(&response, &p, |ui| {
-                        if ui.button("Copy equation").clicked() {
-                            ui.ctx().copy_text(input_snapshot.clone());
-                            ui.close();
-                        }
-                        if ui.button("Parse equation").clicked() {
+                    ui.add_space(2.0);
+                    let width = ui.available_width();
+                    let (_response, parse, clear) = self.equation_field(ui, width, 36.0, &p);
+                    parse_clicked |= parse;
+                    clear_clicked |= clear;
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let gap = ui.spacing().item_spacing.x;
+                        let width = ((ui.available_width() - gap * 2.0) / 3.0).max(0.0);
+                        if color_button(ui, "Parse", p.parse, p.parse_hover, Color32::WHITE, width)
+                            .clicked()
+                        {
                             parse_clicked = true;
-                            ui.close();
                         }
-                        ui.separator();
-                        if ui.button("Clear equation").clicked() {
+                        if color_button(ui, "Clear", p.clear, p.clear_hover, p.clear_text, width)
+                            .clicked()
+                        {
                             clear_clicked = true;
-                            ui.close();
+                        }
+                        menu_button(
+                            ui,
+                            "Examples",
+                            p.examples,
+                            p.examples_hover,
+                            p.examples_text,
+                            300.0,
+                            width,
+                            &p,
+                            |ui| {
+                                ui.set_max_width(
+                                    (ui.ctx().content_rect().width() - 32.0).min(430.0),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{} examples", self.syntax.label()))
+                                        .small()
+                                        .strong()
+                                        .color(p.muted),
+                                );
+                                ui.separator();
+                                for item in EXAMPLES {
+                                    let source = item.source(self.syntax);
+                                    let button = egui::Button::new(
+                                        RichText::new(source).small().monospace(),
+                                    )
+                                    .wrap();
+                                    if ui.add(button).clicked() {
+                                        example = Some((source.to_string(), self.syntax));
+                                        ui.close();
+                                    }
+                                }
+                            },
+                        );
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Insert an equation").strong().color(p.text));
+                        let width = (ui.available_width() - 400.0).max(170.0);
+                        let (_response, parse, clear) = self.equation_field(ui, width, 32.0, &p);
+                        parse_clicked |= parse;
+                        clear_clicked |= clear;
+                        if color_button(ui, "Parse", p.parse, p.parse_hover, Color32::WHITE, 74.0)
+                            .clicked()
+                        {
+                            parse_clicked = true;
+                        }
+                        if color_button(ui, "Clear", p.clear, p.clear_hover, p.clear_text, 72.0)
+                            .clicked()
+                        {
+                            clear_clicked = true;
+                        }
+                        menu_button(
+                            ui,
+                            "Examples",
+                            p.examples,
+                            p.examples_hover,
+                            p.examples_text,
+                            330.0,
+                            0.0,
+                            &p,
+                            |ui| {
+                                ui.set_max_width(
+                                    (ui.ctx().content_rect().width() - 32.0).min(430.0),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{} examples", self.syntax.label()))
+                                        .small()
+                                        .strong()
+                                        .color(p.muted),
+                                );
+                                ui.separator();
+                                for item in EXAMPLES {
+                                    let source = item.source(self.syntax);
+                                    let button = egui::Button::new(
+                                        RichText::new(source).small().monospace(),
+                                    )
+                                    .wrap();
+                                    if ui.add(button).clicked() {
+                                        example = Some((source.to_string(), self.syntax));
+                                        ui.close();
+                                    }
+                                }
+                            },
+                        );
+                    });
+                }
+
+                if self.compact {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Syntax").small().color(p.muted));
+                        if let Some(syntax) = syntax_switch(ui, self.syntax, &p) {
+                            self.syntax = syntax;
                         }
                     });
-                    if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
-                        parse_clicked = true;
-                    }
-                    if color_button(ui, "Parse", p.parse, p.parse_hover, Color32::WHITE, 74.0)
-                        .clicked()
-                    {
-                        parse_clicked = true;
-                    }
-                    if color_button(ui, "Clear", p.clear, p.clear_hover, p.clear_text, 72.0)
-                        .clicked()
-                    {
-                        clear_clicked = true;
-                    }
-                    menu_button(
-                        ui,
-                        "Examples",
-                        p.examples,
-                        p.examples_hover,
-                        p.examples_text,
-                        330.0,
-                        &p,
-                        |ui| {
-                            ui.set_max_width(430.0);
-                            ui.label(
-                                RichText::new(format!("{} examples", self.syntax.label()))
-                                    .small()
-                                    .strong()
-                                    .color(p.muted),
-                            );
-                            ui.separator();
-                            for item in EXAMPLES {
-                                let source = item.source(self.syntax);
-                                let button =
-                                    egui::Button::new(RichText::new(source).small().monospace())
-                                        .wrap();
-                                if ui.add(button).clicked() {
-                                    example = Some((source.to_string(), self.syntax));
-                                    ui.close();
-                                }
-                            }
-                        },
-                    );
-                });
-
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Syntax").small().color(p.muted));
-                    if let Some(syntax) = syntax_switch(ui, self.syntax, &p) {
-                        self.syntax = syntax;
-                    }
-                    ui.label(
-                        RichText::new(format!(
-                            "{} · pasted LaTeX/Typst is auto-detected",
-                            self.syntax.hint()
-                        ))
-                        .small()
-                        .color(p.muted),
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{} · pasted LaTeX/Typst is auto-detected",
+                                self.syntax.hint()
+                            ))
+                            .small()
+                            .color(p.muted),
+                        )
+                        .wrap(),
                     );
                     if let Some(error) = self.math.error() {
-                        ui.separator();
-                        ui.label(
-                            RichText::new(format!("render error: {error}"))
-                                .small()
-                                .color(p.error),
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("render error: {error}"))
+                                    .small()
+                                    .color(p.error),
+                            )
+                            .wrap(),
                         );
                     }
-                });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Syntax").small().color(p.muted));
+                        if let Some(syntax) = syntax_switch(ui, self.syntax, &p) {
+                            self.syntax = syntax;
+                        }
+                        ui.label(
+                            RichText::new(format!(
+                                "{} · pasted LaTeX/Typst is auto-detected",
+                                self.syntax.hint()
+                            ))
+                            .small()
+                            .color(p.muted),
+                        );
+                        if let Some(error) = self.math.error() {
+                            ui.separator();
+                            ui.label(
+                                RichText::new(format!("render error: {error}"))
+                                    .small()
+                                    .color(p.error),
+                            );
+                        }
+                    });
+                }
             });
 
         if clear_clicked {
@@ -784,7 +923,7 @@ impl ErrorApp {
             })
             .stroke(Stroke::new(1.0, p.error))
             .corner_radius(10)
-            .inner_margin(Margin::same(12))
+            .inner_margin(Margin::same(if self.compact { 10 } else { 12 }))
             .show(ui, |ui| {
                 ui.label(
                     RichText::new("Could not parse the equation")
@@ -798,87 +937,102 @@ impl ErrorApp {
     fn export_toolbar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let p = self.palette();
         let mut action = None;
-        ui.add_space(8.0);
-        let mut left = f32::INFINITY;
-        let mut right = f32::NEG_INFINITY;
-        ui.horizontal(|ui| {
-            ui.add_space(((ui.available_width() - self.export_bar_width) / 2.0).max(0.0));
-            let copy = color_button(ui, "Copy LaTeX code", p.button, p.button_hover, p.text, 0.0)
-                .on_hover_text("Copy a complete LaTeX document to the clipboard");
-            left = left.min(copy.rect.left());
-            right = right.max(copy.rect.right());
-            if copy.clicked() {
-                action = Some(Action::CopyLatex);
-            }
+        ui.add_space(if self.compact { 4.0 } else { 8.0 });
 
-            let copy_typst =
-                color_button(ui, "Copy Typst code", p.button, p.button_hover, p.text, 0.0)
-                    .on_hover_text("Copy a complete Typst document to the clipboard");
-            left = left.min(copy_typst.rect.left());
-            right = right.max(copy_typst.rect.right());
-            if copy_typst.clicked() {
-                action = Some(Action::CopyTypst);
-            }
-
-            let save = color_button(ui, "Save LaTeX file", p.button, p.button_hover, p.text, 0.0);
-            left = left.min(save.rect.left());
-            right = right.max(save.rect.right());
-            if save.clicked() {
-                action = Some(Action::SaveLatex);
-            }
-
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let pdf = color_button(ui, "Save as PDF", p.button, p.button_hover, p.text, 0.0);
-                left = left.min(pdf.rect.left());
-                right = right.max(pdf.rect.right());
-                if pdf.clicked() {
-                    action = Some(Action::SavePdf);
+        if self.compact {
+            ui.vertical_centered(|ui| {
+                menu_button(
+                    ui,
+                    "Export…",
+                    p.button,
+                    p.button_hover,
+                    p.text,
+                    300.0,
+                    156.0,
+                    &p,
+                    |ui| {
+                        ui.set_max_width((ui.ctx().content_rect().width() - 32.0).min(320.0));
+                        if let Some(selected) = export_menu_items(ui, true) {
+                            action = Some(selected);
+                        }
+                    },
+                );
+            });
+        } else {
+            let mut left = f32::INFINITY;
+            let mut right = f32::NEG_INFINITY;
+            ui.horizontal(|ui| {
+                ui.add_space(((ui.available_width() - self.export_bar_width) / 2.0).max(0.0));
+                let copy =
+                    color_button(ui, "Copy LaTeX code", p.button, p.button_hover, p.text, 0.0)
+                        .on_hover_text("Copy a complete LaTeX document to the clipboard");
+                left = left.min(copy.rect.left());
+                right = right.max(copy.rect.right());
+                if copy.clicked() {
+                    action = Some(Action::CopyLatex);
                 }
-            }
 
-            let more = menu_button(
-                ui,
-                "More",
-                p.button,
-                p.button_hover,
-                p.text,
-                230.0,
-                &p,
-                |ui| {
-                    if ui.button("Save Typst document (.typ)").clicked() {
-                        action = Some(Action::SaveTypst);
-                        ui.close();
+                let copy_typst =
+                    color_button(ui, "Copy Typst code", p.button, p.button_hover, p.text, 0.0)
+                        .on_hover_text("Copy a complete Typst document to the clipboard");
+                left = left.min(copy_typst.rect.left());
+                right = right.max(copy_typst.rect.right());
+                if copy_typst.clicked() {
+                    action = Some(Action::CopyTypst);
+                }
+
+                let save =
+                    color_button(ui, "Save LaTeX file", p.button, p.button_hover, p.text, 0.0);
+                left = left.min(save.rect.left());
+                right = right.max(save.rect.right());
+                if save.clicked() {
+                    action = Some(Action::SaveLatex);
+                }
+
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let pdf =
+                        color_button(ui, "Save as PDF", p.button, p.button_hover, p.text, 0.0);
+                    left = left.min(pdf.rect.left());
+                    right = right.max(pdf.rect.right());
+                    if pdf.clicked() {
+                        action = Some(Action::SavePdf);
                     }
-                    ui.separator();
-                    #[cfg(not(target_arch = "wasm32"))]
-                    if ui.button("Copy equation as PNG").clicked() {
-                        action = Some(Action::CopyPng);
-                        ui.close();
-                    }
-                    if ui.button("Save equation as PNG").clicked() {
-                        action = Some(Action::SavePng);
-                        ui.close();
-                    }
-                    if ui.button("Save equation as SVG").clicked() {
-                        action = Some(Action::SaveSvg);
-                        ui.close();
-                    }
-                },
-            );
-            left = left.min(more.rect.left());
-            right = right.max(more.rect.right());
-        });
-        if right.is_finite() && right > left {
-            self.export_bar_width = right - left;
+                }
+
+                let more = menu_button(
+                    ui,
+                    "More",
+                    p.button,
+                    p.button_hover,
+                    p.text,
+                    230.0,
+                    0.0,
+                    &p,
+                    |ui| {
+                        if let Some(selected) = export_menu_items(ui, false) {
+                            action = Some(selected);
+                        }
+                    },
+                );
+                left = left.min(more.rect.left());
+                right = right.max(more.rect.right());
+            });
+            if right.is_finite() && right > left {
+                self.export_bar_width = right - left;
+            }
         }
+
         if let Some(status) = &self.status {
             if status.at.elapsed() < Duration::from_secs(5) {
-                ui.label(
-                    RichText::new(&status.message)
-                        .small()
-                        .color(if status.error { p.error } else { p.ok }),
-                );
+                let color = if status.error { p.error } else { p.ok };
+                if self.compact {
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new(&status.message).small().color(color));
+                    });
+                } else {
+                    ui.label(RichText::new(&status.message).small().color(color));
+                }
             }
         }
         if let Some(action) = action {
@@ -1036,30 +1190,47 @@ impl ErrorApp {
 
         let mut selected = None;
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            for tab in Tab::ALL {
-                let active = self.tab == tab;
-                let color = if active { p.accent } else { p.muted };
-                let response = ui.add(
-                    egui::Button::new(RichText::new(tab.label()).strong().color(color))
-                        .frame(false)
-                        .min_size(Vec2::new(88.0, 30.0)),
-                );
-                if active {
-                    ui.painter().line_segment(
-                        [
-                            egui::pos2(response.rect.left() + 6.0, response.rect.bottom()),
-                            egui::pos2(response.rect.right() - 6.0, response.rect.bottom()),
-                        ],
-                        Stroke::new(2.5, p.accent),
+        if self.compact {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("View").small().color(p.muted));
+                egui::ComboBox::from_id_salt("compact-tab")
+                    .selected_text(self.tab.label())
+                    .width((ui.available_width() - 4.0).max(120.0))
+                    .show_ui(ui, |ui| {
+                        for tab in Tab::ALL {
+                            if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
+                                selected = Some(tab);
+                                ui.close();
+                            }
+                        }
+                    });
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                for tab in Tab::ALL {
+                    let active = self.tab == tab;
+                    let color = if active { p.accent } else { p.muted };
+                    let response = ui.add(
+                        egui::Button::new(RichText::new(tab.label()).strong().color(color))
+                            .frame(false)
+                            .min_size(Vec2::new(88.0, 30.0)),
                     );
+                    if active {
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(response.rect.left() + 6.0, response.rect.bottom()),
+                                egui::pos2(response.rect.right() - 6.0, response.rect.bottom()),
+                            ],
+                            Stroke::new(2.5, p.accent),
+                        );
+                    }
+                    if response.clicked() {
+                        selected = Some(tab);
+                    }
                 }
-                if response.clicked() {
-                    selected = Some(tab);
-                }
-            }
-        });
+            });
+        }
         if let Some(tab) = selected {
             if self.tab != tab {
                 self.tab = tab;
@@ -1161,6 +1332,107 @@ impl ErrorApp {
         }
     }
 
+    fn compact_symbol_table(&mut self, ui: &mut egui::Ui, symbols: &[SymbolDef]) {
+        let p = self.palette();
+        let mut changed = false;
+        self.card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new("Variables and uncertainties")
+                    .strong()
+                    .color(p.text),
+            );
+            ui.add_space(4.0);
+
+            let math = &mut self.math;
+            let rows = &mut self.rows;
+            for (index, (symbol, row)) in symbols.iter().zip(rows.iter_mut()).enumerate() {
+                let background = if index % 2 == 0 { p.row_even } else { p.card };
+                egui::Frame::new()
+                    .fill(background)
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(8, 8))
+                    .show(ui, |ui| {
+                        math.show_inline(ui, &symbol.latex, 18);
+                        ui.add_space(4.0);
+                        let gap = ui.spacing().item_spacing.x;
+                        let column_width = ((ui.available_width() - gap) / 2.0).max(72.0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.set_width(column_width);
+                                ui.label(RichText::new("Value").small().color(p.muted));
+                                let value_valid =
+                                    parse_number(&row.value).is_some_and(|v| v >= 0.0);
+                                let response = ui.add_sized(
+                                    [column_width, 36.0],
+                                    TextEdit::singleline(&mut row.value)
+                                        .vertical_align(Align::Center)
+                                        .text_color(if value_valid { p.text } else { p.error }),
+                                );
+                                styled_context_menu(&response, &p, |ui| {
+                                    if ui.button("Copy value").clicked() {
+                                        ui.ctx().copy_text(row.value.clone());
+                                        ui.close();
+                                    }
+                                    if ui.button("Clear value").clicked() {
+                                        row.value.clear();
+                                        changed = true;
+                                        ui.close();
+                                    }
+                                    if ui.button("Reset value to 1").clicked() {
+                                        row.value = "1".to_string();
+                                        changed = true;
+                                        ui.close();
+                                    }
+                                });
+                                changed |= response.changed();
+                            });
+                            ui.vertical(|ui| {
+                                ui.set_width(column_width);
+                                ui.label(RichText::new("Uncertainty").small().color(p.muted));
+                                let error_valid =
+                                    parse_number(&row.error).is_some_and(|e| e >= 0.0);
+                                let response = ui.add_sized(
+                                    [column_width, 36.0],
+                                    TextEdit::singleline(&mut row.error)
+                                        .vertical_align(Align::Center)
+                                        .text_color(if error_valid { p.text } else { p.error }),
+                                );
+                                styled_context_menu(&response, &p, |ui| {
+                                    if ui.button("Copy uncertainty").clicked() {
+                                        ui.ctx().copy_text(row.error.clone());
+                                        ui.close();
+                                    }
+                                    if ui.button("Clear uncertainty").clicked() {
+                                        row.error.clear();
+                                        changed = true;
+                                        ui.close();
+                                    }
+                                    if ui.button("Reset uncertainty to 0.1").clicked() {
+                                        row.error = "0.1".to_string();
+                                        changed = true;
+                                        ui.close();
+                                    }
+                                });
+                                changed |= response.changed();
+                            });
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+            ui.label(
+                RichText::new("Values and uncertainties must be zero or positive.")
+                    .small()
+                    .color(p.muted),
+            );
+        });
+
+        if changed {
+            self.calc = None;
+            self.calc_error = None;
+        }
+    }
+
     fn symbol_table(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         let Some(parsed) = &self.parsed else {
@@ -1168,6 +1440,11 @@ impl ErrorApp {
         };
         let symbols: Vec<SymbolDef> = parsed.symbols.clone();
         if symbols.is_empty() {
+            return;
+        }
+
+        if self.compact {
+            self.compact_symbol_table(ui, &symbols);
             return;
         }
 
@@ -1284,7 +1561,8 @@ impl ErrorApp {
         let valid = self.rows.iter().all(row_is_valid);
         let mut clicked = false;
         ui.vertical_centered(|ui| {
-            if color_button(ui, "Calculate", p.button, p.button_hover, p.text, 130.0).clicked() {
+            let width = if self.compact { 220.0 } else { 130.0 };
+            if color_button(ui, "Calculate", p.button, p.button_hover, p.text, width).clicked() {
                 clicked = true;
             }
             if !valid {
@@ -1328,14 +1606,15 @@ impl ErrorApp {
             .fill(p.result_bg)
             .stroke(Stroke::new(1.0, p.result_border))
             .corner_radius(10)
-            .inner_margin(Margin::same(16))
+            .inner_margin(Margin::same(if self.compact { 12 } else { 16 }))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("Result").strong().color(p.result_text));
                     let response = self.math.show(ui, &latex, 26, true);
                     formula_context_menu(ui, &response, &latex, &p, None);
-                    let raw_response = ui.label(RichText::new(&raw).small().color(p.muted));
+                    let raw_response =
+                        ui.add(egui::Label::new(RichText::new(&raw).small().color(p.muted)).wrap());
                     styled_context_menu(&raw_response, &p, |ui| {
                         if ui.button("Copy value and uncertainty").clicked() {
                             ui.ctx().copy_text(raw.clone());
@@ -1398,15 +1677,28 @@ fn color_button(
             widget.bg_stroke = Stroke::NONE;
         }
         ui.add(
-            egui::Button::new(RichText::new(label).strong().color(text))
-                .min_size(Vec2::new(min_width, 32.0)),
+            egui::Button::new(RichText::new(label).strong().color(text)).min_size(Vec2::new(
+                min_width,
+                if ui.ctx().content_rect().width() < COMPACT_WIDTH {
+                    36.0
+                } else {
+                    32.0
+                },
+            )),
         )
     })
     .inner
 }
 
 fn syntax_switch(ui: &mut egui::Ui, syntax: InputSyntax, p: &Palette) -> Option<InputSyntax> {
-    let size = Vec2::new(216.0, 30.0);
+    let size = Vec2::new(
+        216.0,
+        if ui.ctx().content_rect().width() < COMPACT_WIDTH {
+            34.0
+        } else {
+            30.0
+        },
+    );
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -1569,8 +1861,14 @@ fn github_link_button(ui: &mut egui::Ui, p: &Palette, icon: &egui::TextureHandle
     response
 }
 
-fn theme_switch(ui: &mut egui::Ui, dark: bool, mix: f32, accent: Color32) -> Response {
-    let size = Vec2::new(96.0, 34.0);
+fn theme_switch(
+    ui: &mut egui::Ui,
+    dark: bool,
+    mix: f32,
+    accent: Color32,
+    compact: bool,
+) -> Response {
+    let size = Vec2::new(if compact { 56.0 } else { 96.0 }, 34.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::selected(
@@ -1591,11 +1889,6 @@ fn theme_switch(ui: &mut egui::Ui, dark: bool, mix: f32, accent: Color32) -> Res
     let track = blend(light.button, dark_palette.input_bg);
     let border = blend(light.border, dark_palette.border);
     let thumb = blend(Color32::WHITE, dark_palette.button_hover);
-    let label_color = if response.hovered() {
-        blend(light.text, dark_palette.text)
-    } else {
-        blend(light.muted, dark_palette.muted)
-    };
     let icon_color = blend(light.muted, dark_palette.text);
     let radius = rect.height() * 0.5;
     let painter = ui.painter();
@@ -1629,30 +1922,37 @@ fn theme_switch(ui: &mut egui::Ui, dark: bool, mix: f32, accent: Color32) -> Res
     painter.circle_filled(center, thumb_radius, thumb);
     painter.circle_stroke(center, thumb_radius, Stroke::new(1.0, border));
 
-    let label_x = rect.center().x + (1.0 - 2.0 * mix) * (radius - 1.5);
-    let label_font = egui::FontId::proportional(9.0);
-    let label_alpha = ((mix * 2.0 - 1.0).abs() * 255.0) as u8;
-    let [r, g, b, _] = label_color.to_array();
-    let label_color = Color32::from_rgba_unmultiplied(r, g, b, label_alpha);
-    let (first_line, second_line) = if dark {
-        ("DARK", "MODE")
-    } else {
-        ("LIGHT", "MODE")
-    };
-    painter.text(
-        egui::pos2(label_x, rect.center().y - 5.0),
-        egui::Align2::CENTER_CENTER,
-        first_line,
-        label_font.clone(),
-        label_color,
-    );
-    painter.text(
-        egui::pos2(label_x, rect.center().y + 5.0),
-        egui::Align2::CENTER_CENTER,
-        second_line,
-        label_font,
-        label_color,
-    );
+    if !compact {
+        let label_color = if response.hovered() {
+            blend(light.text, dark_palette.text)
+        } else {
+            blend(light.muted, dark_palette.muted)
+        };
+        let label_x = rect.center().x + (1.0 - 2.0 * mix) * (radius - 1.5);
+        let label_font = egui::FontId::proportional(9.0);
+        let label_alpha = ((mix * 2.0 - 1.0).abs() * 255.0) as u8;
+        let [r, g, b, _] = label_color.to_array();
+        let label_color = Color32::from_rgba_unmultiplied(r, g, b, label_alpha);
+        let (first_line, second_line) = if dark {
+            ("DARK", "MODE")
+        } else {
+            ("LIGHT", "MODE")
+        };
+        painter.text(
+            egui::pos2(label_x, rect.center().y - 5.0),
+            egui::Align2::CENTER_CENTER,
+            first_line,
+            label_font.clone(),
+            label_color,
+        );
+        painter.text(
+            egui::pos2(label_x, rect.center().y + 5.0),
+            egui::Align2::CENTER_CENTER,
+            second_line,
+            label_font,
+            label_color,
+        );
+    }
 
     if mix < 0.5 {
         draw_sun(painter, center, thumb_radius, icon_color);
@@ -1718,10 +2018,11 @@ fn menu_button(
     hover: Color32,
     text: Color32,
     estimated_width: f32,
+    button_width: f32,
     palette: &Palette,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) -> Response {
-    let response = color_button(ui, label, fill, hover, text, 0.0);
+    let response = color_button(ui, label, fill, hover, text, button_width);
     let aligns_right =
         response.rect.right() + estimated_width > ui.ctx().content_rect().right() - 8.0;
     let align = if aligns_right {
@@ -1738,6 +2039,54 @@ fn menu_button(
             add_contents(ui);
         });
     response
+}
+
+fn export_menu_items(ui: &mut egui::Ui, include_primary: bool) -> Option<Action> {
+    let mut action = None;
+    if include_primary {
+        if ui.button("Copy LaTeX document").clicked() {
+            action = Some(Action::CopyLatex);
+            ui.close();
+        }
+        if ui.button("Copy Typst document").clicked() {
+            action = Some(Action::CopyTypst);
+            ui.close();
+        }
+        if ui.button("Save LaTeX document (.tex)").clicked() {
+            action = Some(Action::SaveLatex);
+            ui.close();
+        }
+        ui.separator();
+    }
+    if ui.button("Save Typst document (.typ)").clicked() {
+        action = Some(Action::SaveTypst);
+        ui.close();
+    }
+    ui.separator();
+    #[cfg(not(target_arch = "wasm32"))]
+    if ui.button("Copy equation as PNG").clicked() {
+        action = Some(Action::CopyPng);
+        ui.close();
+    }
+    if ui.button("Save equation as PNG").clicked() {
+        action = Some(Action::SavePng);
+        ui.close();
+    }
+    if ui.button("Save equation as SVG").clicked() {
+        action = Some(Action::SaveSvg);
+        ui.close();
+    }
+    if include_primary {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ui.separator();
+            if ui.button("Save as PDF").clicked() {
+                action = Some(Action::SavePdf);
+                ui.close();
+            }
+        }
+    }
+    action
 }
 
 fn styled_context_menu(response: &Response, p: &Palette, add_contents: impl FnOnce(&mut egui::Ui)) {

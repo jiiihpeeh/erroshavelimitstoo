@@ -118,6 +118,7 @@ artifacts without publishing a release.
   equation as PNG
 - PNG image copy to the system clipboard
 - Light/dark theme, live resizing, formulas shrink to fit
+- Responsive compact layout for phone-sized windows and mobile browsers
 
 ## Input examples
 
