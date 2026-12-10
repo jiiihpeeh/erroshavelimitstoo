@@ -24,6 +24,10 @@ fn main() -> eframe::Result<()> {
         // The math renderer emits outlined glyph meshes.  MSAA removes the
         // stair-stepping that egui's mesh path cannot feather on its own.
         multisampling: 4,
+        // A restored window size can be below the minimum; start from the
+        // requested size instead.  The equation/theme settings are still
+        // persisted by the app itself.
+        persist_window: false,
         ..Default::default()
     };
     eframe::run_native(
