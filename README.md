@@ -5,7 +5,7 @@ calculator.
 
 **Try it in the browser:** <https://jiiihpeeh.github.io/erroshavelimitstoo/>
 
-Status: **0.5.0** — pre-1.0. The core calculation, LaTeX/Typst input, native
+Status: **0.6.0** — pre-1.0. The core calculation, LaTeX/Typst input, native
 rendering and exports are usable; the UI and behavior may still change.
 
 The whole numerical and rendering pipeline now runs in-process:
@@ -71,8 +71,8 @@ build does not use UPX; its transfer size is the Brotli-compressed wasm
 Pushing a `v*` tag triggers `.github/workflows/release.yml`:
 
 ```sh
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.6.0
+git push origin v0.6.0
 ```
 
 The workflow builds and publishes:
