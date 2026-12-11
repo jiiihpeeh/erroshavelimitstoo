@@ -119,6 +119,16 @@
         touch-action: none;
       }
 
+      /* eframe moves its hidden IME input under the caret.  On touch devices
+         that makes the browser chase a moving focused element and can flap the
+         virtual keyboard, so keep it parked in the quiet top-left corner. */
+      @media (pointer: coarse) {
+        input[data-egui-text-agent] {
+          top: 0 !important;
+          left: 0 !important;
+        }
+      }
+
       #loading {
         position: fixed;
         inset: 0;
@@ -269,16 +279,21 @@
         const realBlur = HTMLElement.prototype.blur;
         let blurRequested = false;
 
-        // The virtual keyboard shrinks the visual viewport.  Track that so the
-        // iOS blur/focus workaround below still runs when the user has hidden
-        // the keyboard but the input kept focus.
-        let keyboardVisible = false;
+        // The keyboard shrinks the visual viewport a lot; browser chrome does
+        // not.  Remember the no-keyboard height so a hidden keyboard can be
+        // reopened without confusing it with a smaller browser toolbar.
         const viewport = window.visualViewport;
+        let baselineHeight = viewport?.height ?? window.innerHeight;
+        let keyboardVisible = false;
         const updateKeyboardVisibility = () => {
-          const hiddenByKeyboard = Math.max(120, window.innerHeight * 0.15);
-          keyboardVisible = Boolean(
-            viewport && viewport.height < window.innerHeight - hiddenByKeyboard,
-          );
+          const height = viewport?.height ?? window.innerHeight;
+          if (document.activeElement !== agent) {
+            baselineHeight = height;
+            keyboardVisible = false;
+            return;
+          }
+          const threshold = Math.max(120, baselineHeight * 0.15);
+          keyboardVisible = height < baselineHeight - threshold;
         };
         viewport?.addEventListener("resize", updateKeyboardVisibility);
         updateKeyboardVisibility();
@@ -291,18 +306,13 @@
           realFocus.call(this, options);
         };
 
-        // Defer the blur by one microtask.  eframe pairs it with an immediate
-        // focus (the iOS keyboard workaround), so the focus cancels the blur
-        // and the keyboard stays open.  A real blur still happens when no
-        // focus follows.
+        // eframe blurs and immediately refocuses the text agent on every touch
+        // end.  Defer the blur by one microtask so the paired focus cancels it.
+        // This must always defer: on some Android keyboards the real blur starts
+        // hiding the keyboard and the refocus visibly reopens it, which is the
+        // uncontrolled show/hide cycle.
         agent.blur = function () {
           if (document.activeElement !== agent) return;
-          if (!keyboardVisible) {
-            // No keyboard to protect: let eframe's paired blur+focus reopen
-            // it (for example after the user swiped the keyboard away).
-            realBlur.call(agent);
-            return;
-          }
           blurRequested = true;
           queueMicrotask(() => {
             if (!blurRequested) return;
@@ -312,9 +322,126 @@
         };
 
         agent.focus = function (options) {
+          const pairedBlur = blurRequested;
           blurRequested = false;
+          if (pairedBlur && viewport && !keyboardVisible) {
+            // eframe's touch-end workaround pairs blur+focus to bring up the
+            // keyboard on iOS.  Run it for real when no keyboard is visible;
+            // skip the blur when one is already open, so it cannot flicker.
+            // Without visualViewport we cannot tell, so prefer no flicker.
+            realBlur.call(agent);
+          }
           realFocus.call(this, options);
         };
+
+        // eframe's hidden input starts empty even when the egui field already
+        // contains text (for example the default "1" or "0.1").  Android's
+        // Backspace arrives as key code 229 plus a deleteContentBackward input
+        // event, and eframe's diff against that empty input cannot delete the
+        // pre-existing text.  Turn the IME delete into a normal Backspace or
+        // Delete key event so egui's TextEdit removes the character itself.
+        const syntheticEvents = new WeakSet();
+        // Keyboards report one Backspace press through different combinations
+        // of keydown, beforeinput and input.  Make sure it only deletes once.
+        let deleteHandled = false;
+        const markDeleteHandled = () => {
+          deleteHandled = true;
+          // beforeinput and input for one key press run in the same task.
+          // Clear the guard before the next key press, without swallowing held
+          // or rapidly repeated Backspace presses.
+          queueMicrotask(() => {
+            deleteHandled = false;
+          });
+        };
+        const inputTypeDirection = (inputType) => {
+          switch (inputType) {
+            case "deleteContentBackward":
+            case "deleteWordBackward":
+            case "deleteSoftLineBackward":
+              return false;
+            case "deleteContentForward":
+            case "deleteWordForward":
+            case "deleteSoftLineForward":
+              return true;
+            default:
+              return null;
+          }
+        };
+        const dispatchDelete = (forward) => {
+          markDeleteHandled();
+          const key = forward ? "Delete" : "Backspace";
+          const keyCode = forward ? 46 : 8;
+          for (const type of ["keydown", "keyup"]) {
+            const event = new KeyboardEvent(type, {
+              key,
+              code: key,
+              keyCode,
+              which: keyCode,
+              bubbles: true,
+              cancelable: true,
+            });
+            if (event.keyCode !== keyCode) {
+              // Some browsers ignore the legacy fields in the constructor.
+              Object.defineProperty(event, "keyCode", { get: () => keyCode });
+              Object.defineProperty(event, "which", { get: () => keyCode });
+            }
+            syntheticEvents.add(event);
+            agent.dispatchEvent(event);
+          }
+        };
+        const deleteDirection = (event) => {
+          if (
+            event.isComposing ||
+            event.ctrlKey ||
+            event.altKey ||
+            event.metaKey
+          ) {
+            return null;
+          }
+          if (
+            event.key === "Backspace" ||
+            event.code === "Backspace" ||
+            event.keyCode === 8
+          ) {
+            return false;
+          }
+          if (
+            event.key === "Delete" ||
+            event.code === "Delete" ||
+            event.keyCode === 46
+          ) {
+            return true;
+          }
+          return null;
+        };
+
+        agent.addEventListener(
+          "keydown",
+          (event) => {
+            if (syntheticEvents.has(event)) return;
+            const forward = deleteDirection(event);
+            if (forward === null) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (!deleteHandled) dispatchDelete(forward);
+          },
+          true,
+        );
+
+        for (const type of ["beforeinput", "input"]) {
+          agent.addEventListener(
+            type,
+            (event) => {
+              if (syntheticEvents.has(event) || event.isComposing) return;
+              const forward = inputTypeDirection(event.inputType);
+              if (forward === null) return;
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              if (!deleteHandled) dispatchDelete(forward);
+            },
+            true,
+          );
+        }
 
         // iOS only reads inputmode when the keyboard opens.  Called by the Rust
         // side when the focused field switches between text and decimal, so a
