@@ -295,6 +295,9 @@ pub struct ErrorApp {
     github_icon: Option<egui::TextureHandle>,
     compact: bool,
     content_width: f32,
+    mobile_editor: bool,
+    active_editor: Option<String>,
+    active_editor_seen: bool,
     #[cfg(not(target_arch = "wasm32"))]
     last_content_size: Vec2,
     #[cfg(not(target_arch = "wasm32"))]
@@ -315,6 +318,13 @@ impl ErrorApp {
         } else {
             settings.input
         };
+        #[cfg(target_arch = "wasm32")]
+        let mobile_editor = {
+            crate::web::set_egui_context(cc.egui_ctx.clone());
+            crate::web::mobile_editor_available()
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let mobile_editor = false;
         let mut app = Self {
             input,
             syntax: settings.syntax,
@@ -337,6 +347,9 @@ impl ErrorApp {
             github_icon: None,
             compact: false,
             content_width: 800.0,
+            mobile_editor,
+            active_editor: None,
+            active_editor_seen: false,
             #[cfg(not(target_arch = "wasm32"))]
             last_content_size: Vec2::ZERO,
             #[cfg(not(target_arch = "wasm32"))]
@@ -758,7 +771,60 @@ impl ErrorApp {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn poll_mobile_editor(&mut self) {
+        let Some(update) = crate::web::poll_editor() else {
+            return;
+        };
+        if !update.cancel {
+            self.apply_editor_value(&update.id, &update.value);
+        }
+        if update.done || update.cancel {
+            self.active_editor = None;
+            crate::web::acknowledge_editor();
+            if update.submit && !update.cancel && update.id == "equation" {
+                self.parse();
+            }
+        } else {
+            self.active_editor = Some(update.id);
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn apply_editor_value(&mut self, id: &str, value: &str) {
+        if id == "equation" {
+            if self.input != value {
+                self.input.clear();
+                self.input.push_str(value);
+            }
+            return;
+        }
+
+        let Some((prefix, name)) = id.split_once(':') else {
+            return;
+        };
+        let Some(row) = self.rows.iter_mut().find(|row| row.name == name) else {
+            return;
+        };
+        let target = match prefix {
+            "v" => &mut row.value,
+            "e" => &mut row.error,
+            _ => return,
+        };
+        if target != value {
+            target.clear();
+            target.push_str(value);
+            self.calc = None;
+            self.calc_error = None;
+        }
+    }
+
     fn frame_ui(&mut self, root: &mut egui::Ui, ctx: &egui::Context) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.poll_mobile_editor();
+            self.active_editor_seen = false;
+        }
         let content_size = ctx.content_rect().size();
         #[cfg(target_arch = "wasm32")]
         {
@@ -947,6 +1013,12 @@ impl ErrorApp {
                 ctx.request_repaint_after(remaining);
             }
         }
+
+        #[cfg(target_arch = "wasm32")]
+        if self.active_editor.is_some() && !self.active_editor_seen {
+            self.active_editor = None;
+            crate::web::close_editor();
+        }
     }
 
     fn equation_field(
@@ -956,6 +1028,11 @@ impl ErrorApp {
         height: f32,
         p: &Palette,
     ) -> (Response, bool, bool) {
+        #[cfg(target_arch = "wasm32")]
+        if self.mobile_editor {
+            return self.mobile_equation_field(ui, width, height, p);
+        }
+
         let hint = default_input(self.syntax);
         let (response, cleared) = styled_text_field(
             ui,
@@ -991,6 +1068,43 @@ impl ErrorApp {
             parse = true;
         }
         (response, parse, clear)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn mobile_equation_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        width: f32,
+        height: f32,
+        p: &Palette,
+    ) -> (Response, bool, bool) {
+        let active = self.active_editor.as_deref() == Some("equation");
+        if active {
+            self.active_editor_seen = true;
+        }
+        let hint = default_input(self.syntax);
+        let result = mobile_text_field(
+            ui,
+            "equation",
+            &mut self.input,
+            width,
+            height,
+            false,
+            Some(hint),
+            p.text,
+            p,
+            active,
+            true,
+        );
+        if result.opened {
+            self.active_editor = Some("equation".to_string());
+            self.active_editor_seen = true;
+        }
+        if result.cleared && active {
+            self.active_editor = None;
+            crate::web::close_editor();
+        }
+        (result.response, false, result.cleared)
     }
 
     fn input_card(&mut self, ui: &mut egui::Ui) {
@@ -1635,6 +1749,9 @@ impl ErrorApp {
 
             let math = &mut self.math;
             let rows = &mut self.rows;
+            let mobile_editor = self.mobile_editor;
+            let active_editor = &mut self.active_editor;
+            let active_editor_seen = &mut self.active_editor_seen;
             for (index, (symbol, row)) in symbols.iter().zip(rows.iter_mut()).enumerate() {
                 let background = if index % 2 == 0 { p.row_even } else { p.card };
                 egui::Frame::new()
@@ -1658,13 +1775,19 @@ impl ErrorApp {
                                 ui.label(RichText::new("Value").small().color(p.muted));
                                 let value_valid =
                                     parse_number(&row.value).is_some_and(|v| v >= 0.0);
-                                let response = ui.add_sized(
-                                    [column_width, 36.0],
-                                    TextEdit::singleline(&mut row.value)
-                                        .vertical_align(Align::Center)
-                                        .text_color(if value_valid { p.text } else { p.error }),
+                                let id = format!("v:{}", symbol.name);
+                                let response = numeric_field(
+                                    ui,
+                                    &id,
+                                    &mut row.value,
+                                    column_width,
+                                    36.0,
+                                    if value_valid { p.text } else { p.error },
+                                    &p,
+                                    mobile_editor,
+                                    active_editor,
+                                    active_editor_seen,
                                 );
-                                sync_keyboard_mode(&response, true);
                                 styled_context_menu(&response, &p, |ui| {
                                     if ui.button("Copy value").clicked() {
                                         ui.ctx().copy_text(row.value.clone());
@@ -1688,13 +1811,19 @@ impl ErrorApp {
                                 ui.label(RichText::new("Uncertainty").small().color(p.muted));
                                 let error_valid =
                                     parse_number(&row.error).is_some_and(|e| e >= 0.0);
-                                let response = ui.add_sized(
-                                    [column_width, 36.0],
-                                    TextEdit::singleline(&mut row.error)
-                                        .vertical_align(Align::Center)
-                                        .text_color(if error_valid { p.text } else { p.error }),
+                                let id = format!("e:{}", symbol.name);
+                                let response = numeric_field(
+                                    ui,
+                                    &id,
+                                    &mut row.error,
+                                    column_width,
+                                    36.0,
+                                    if error_valid { p.text } else { p.error },
+                                    &p,
+                                    mobile_editor,
+                                    active_editor,
+                                    active_editor_seen,
                                 );
-                                sync_keyboard_mode(&response, true);
                                 styled_context_menu(&response, &p, |ui| {
                                     if ui.button("Copy uncertainty").clicked() {
                                         ui.ctx().copy_text(row.error.clone());
@@ -1775,6 +1904,9 @@ impl ErrorApp {
 
             let math = &mut self.math;
             let rows = &mut self.rows;
+            let mobile_editor = self.mobile_editor;
+            let active_editor = &mut self.active_editor;
+            let active_editor_seen = &mut self.active_editor_seen;
             for (index, (symbol, row)) in symbols.iter().zip(rows.iter_mut()).enumerate() {
                 let background = if index % 2 == 0 { p.row_even } else { p.card };
                 egui::Frame::new()
@@ -1793,13 +1925,19 @@ impl ErrorApp {
                             );
                             ui.add_space((variable_width - response.rect.width()).max(8.0));
                             let value_valid = parse_number(&row.value).is_some_and(|v| v >= 0.0);
-                            let value_response = ui.add_sized(
-                                [field_width, 30.0],
-                                TextEdit::singleline(&mut row.value)
-                                    .vertical_align(Align::Center)
-                                    .text_color(if value_valid { p.text } else { p.error }),
+                            let value_id = format!("v:{}", symbol.name);
+                            let value_response = numeric_field(
+                                ui,
+                                &value_id,
+                                &mut row.value,
+                                field_width,
+                                30.0,
+                                if value_valid { p.text } else { p.error },
+                                &p,
+                                mobile_editor,
+                                active_editor,
+                                active_editor_seen,
                             );
-                            sync_keyboard_mode(&value_response, true);
                             styled_context_menu(&value_response, &p, |ui| {
                                 if ui.button("Copy value").clicked() {
                                     ui.ctx().copy_text(row.value.clone());
@@ -1828,13 +1966,19 @@ impl ErrorApp {
                             );
                             ui.add_space((variable_width - response.rect.width()).max(8.0));
                             let error_valid = parse_number(&row.error).is_some_and(|e| e >= 0.0);
-                            let error_response = ui.add_sized(
-                                [field_width, 30.0],
-                                TextEdit::singleline(&mut row.error)
-                                    .vertical_align(Align::Center)
-                                    .text_color(if error_valid { p.text } else { p.error }),
+                            let error_id = format!("e:{}", symbol.name);
+                            let error_response = numeric_field(
+                                ui,
+                                &error_id,
+                                &mut row.error,
+                                field_width,
+                                30.0,
+                                if error_valid { p.text } else { p.error },
+                                &p,
+                                mobile_editor,
+                                active_editor,
+                                active_editor_seen,
                             );
-                            sync_keyboard_mode(&error_response, true);
                             styled_context_menu(&error_response, &p, |ui| {
                                 if ui.button("Copy uncertainty").clicked() {
                                     ui.ctx().copy_text(row.error.clone());
@@ -2502,6 +2646,163 @@ fn style_popup(ui: &mut egui::Ui, p: &Palette) {
 fn fixed_label(ui: &mut egui::Ui, text: &str, width: f32, color: Color32) {
     let response = ui.label(RichText::new(text).small().color(color));
     ui.add_space((width - response.rect.width()).max(4.0));
+}
+
+#[cfg(target_arch = "wasm32")]
+struct MobileFieldResult {
+    response: Response,
+    opened: bool,
+    cleared: bool,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn css_color(color: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+}
+
+/// A read-only looking field on touch devices.  Clicking it opens a real HTML
+/// input over the field; egui never takes keyboard focus on mobile.
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::too_many_arguments)]
+fn mobile_text_field(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut String,
+    width: f32,
+    height: f32,
+    numeric: bool,
+    hint: Option<&str>,
+    text_color: Color32,
+    p: &Palette,
+    active: bool,
+    show_clear: bool,
+) -> MobileFieldResult {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let border = if active { p.accent } else { p.border };
+    let border_width = if active { 2.0 } else { 1.0 };
+    ui.painter().rect(
+        rect,
+        5.0,
+        p.input_bg,
+        Stroke::new(border_width, border),
+        egui::StrokeKind::Inside,
+    );
+
+    let mut text_rect = rect.shrink2(egui::vec2(8.0, 0.0));
+    if show_clear && !value.is_empty() {
+        text_rect.max.x -= 24.0;
+    }
+    let (shown, color) = if value.is_empty() {
+        (hint.unwrap_or_default(), p.muted)
+    } else {
+        (value.as_str(), text_color)
+    };
+    let galley =
+        ui.painter()
+            .layout_no_wrap(shown.to_string(), egui::FontId::proportional(15.0), color);
+    let text_pos = egui::pos2(text_rect.left(), rect.center().y - galley.size().y * 0.5);
+    ui.painter()
+        .with_clip_rect(rect.shrink(2.0))
+        .galley(text_pos, galley, color);
+
+    let mut cleared = false;
+    let mut over_clear = false;
+    if show_clear && !value.is_empty() {
+        let clear_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 16.0, rect.center().y),
+            Vec2::splat(22.0),
+        );
+        let clear_response =
+            ui.interact(clear_rect, response.id.with("clear"), egui::Sense::click());
+        over_clear = clear_response.hovered();
+        if over_clear {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            ui.painter().circle_filled(
+                clear_rect.center(),
+                11.0,
+                p.input_bg.lerp_to_gamma(p.border, 0.6),
+            );
+        }
+        let icon_color = if over_clear {
+            p.accent
+        } else {
+            text_color.gamma_multiply(0.75)
+        };
+        draw_clear_tag(ui.painter(), clear_rect, icon_color);
+        if clear_response.clicked() {
+            value.clear();
+            cleared = true;
+        }
+    }
+
+    let mut opened = false;
+    if response.clicked() && !over_clear && !active {
+        let zoom = ui.ctx().zoom_factor();
+        crate::web::open_editor(
+            id,
+            value,
+            rect,
+            zoom,
+            numeric,
+            &css_color(p.input_bg),
+            &css_color(text_color),
+            &css_color(p.border),
+            &css_color(p.accent),
+        );
+        opened = true;
+    }
+    if active {
+        crate::web::move_editor(rect, ui.ctx().zoom_factor());
+    }
+
+    MobileFieldResult {
+        response,
+        opened,
+        cleared,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numeric_field(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut String,
+    width: f32,
+    height: f32,
+    text_color: Color32,
+    p: &Palette,
+    mobile_editor: bool,
+    active_editor: &mut Option<String>,
+    active_editor_seen: &mut bool,
+) -> Response {
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (id, p);
+
+    #[cfg(target_arch = "wasm32")]
+    if mobile_editor {
+        let active = active_editor.as_deref() == Some(id);
+        if active {
+            *active_editor_seen = true;
+        }
+        let result = mobile_text_field(
+            ui, id, value, width, height, true, None, text_color, p, active, false,
+        );
+        if result.opened {
+            *active_editor = Some(id.to_string());
+            *active_editor_seen = true;
+        }
+        return result.response;
+    }
+
+    let _ = (mobile_editor, active_editor, active_editor_seen);
+    let response = ui.add_sized(
+        [width, height],
+        TextEdit::singleline(value)
+            .vertical_align(Align::Center)
+            .text_color(text_color),
+    );
+    sync_keyboard_mode(&response, true);
+    response
 }
 
 /// Keep the browser's on-screen keyboard in sync with the focused text field.

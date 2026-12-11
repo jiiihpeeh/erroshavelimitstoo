@@ -201,7 +201,7 @@
     </main>
 
     <script type="module">
-      import init, { WebHandle } from "./pkg/erroshavelimitstoo.js";
+      import init, * as wasm from "./pkg/erroshavelimitstoo.js";
 
       const CDN_TIMEOUT_MS = 12000;
       const onGitHubPages = location.hostname.endsWith(".github.io");
@@ -242,6 +242,171 @@
           throw new Error(`jsDelivr returned HTTP ${response.status}`);
         }
         await init({ module_or_path: response });
+      }
+
+      // On touch devices egui's TextEdit is replaced by a real HTML input that
+      // sits over the tapped field.  Native editing gives reliable keyboard
+      // focus, Backspace, selection and per-field input modes on Android
+      // Firefox and other mobile browsers.
+      function setupMobileEditor(canvas, notifyChanged) {
+        const editor = document.createElement("input");
+        editor.type = "text";
+        editor.autocomplete = "off";
+        editor.autocapitalize = "off";
+        editor.spellcheck = false;
+        editor.dataset.errorsEditor = "";
+        Object.assign(editor.style, {
+          position: "absolute",
+          boxSizing: "border-box",
+          display: "none",
+          zIndex: "100",
+          margin: "0",
+          padding: "0 8px",
+          border: "1px solid",
+          borderRadius: "5px",
+          outline: "none",
+          font: "16px system-ui, sans-serif",
+          touchAction: "auto",
+        });
+        document.body.appendChild(editor);
+
+        const state = {
+          id: null,
+          value: "",
+          done: false,
+          submit: false,
+          cancel: false,
+        };
+        window.__errorsEditorState = state;
+        const mobileUserAgent = /Android|iPhone|iPad|iPod|Mobile/i.test(
+          navigator.userAgent,
+        );
+        window.__errorsMobileEditorAvailable =
+          window.matchMedia("(pointer: coarse)").matches || mobileUserAgent;
+
+        let hiding = false;
+        const hide = () => {
+          if (hiding) return;
+          hiding = true;
+          editor.style.display = "none";
+          if (document.activeElement === editor) {
+            HTMLElement.prototype.blur.call(editor);
+          }
+          hiding = false;
+        };
+
+        const finish = (submit, cancel) => {
+          if (state.id === null || state.done) return;
+          state.value = editor.value;
+          state.done = true;
+          state.submit = Boolean(submit);
+          state.cancel = Boolean(cancel);
+          hide();
+          notifyChanged();
+        };
+
+        editor.addEventListener("input", () => {
+          if (state.id === null) return;
+          state.value = editor.value;
+          notifyChanged();
+        });
+
+        editor.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            finish(true, false);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            finish(false, true);
+          }
+        });
+
+        editor.addEventListener("blur", () => {
+          if (hiding || state.id === null || state.done) return;
+          finish(false, false);
+        });
+
+        document.addEventListener(
+          "pointerdown",
+          (event) => {
+            if (state.id === null || event.target === editor) return;
+            finish(false, false);
+          },
+          true,
+        );
+
+        const place = (x, y, width, height) => {
+          editor.style.left = `${canvas.offsetLeft + x}px`;
+          editor.style.top = `${canvas.offsetTop + y}px`;
+          editor.style.width = `${width}px`;
+          editor.style.height = `${height}px`;
+        };
+
+        window.__errorsOpenEditor = (
+          id,
+          value,
+          x,
+          y,
+          width,
+          height,
+          numeric,
+          background,
+          text,
+          border,
+          focus,
+        ) => {
+          // Make sure eframe's hidden IME input cannot keep focus or the
+          // keyboard while the native editor is active.
+          const agent = document.querySelector("input[data-egui-text-agent]");
+          if (agent && document.activeElement === agent) {
+            HTMLElement.prototype.blur.call(agent);
+          }
+
+          state.id = id;
+          state.value = value;
+          state.done = false;
+          state.submit = false;
+          state.cancel = false;
+          editor.value = value;
+          editor.setAttribute("inputmode", numeric ? "decimal" : "text");
+          editor.setAttribute("enterkeyhint", numeric ? "done" : "enter");
+          editor.style.background = background;
+          editor.style.color = text;
+          editor.style.borderColor = border;
+          editor.style.paddingRight = numeric ? "8px" : "34px";
+          editor.style.display = "block";
+          place(x, y, width, height);
+          editor.focus();
+          // Select numbers so replacing the default "1" / "0.1" is immediate.
+          if (numeric) {
+            editor.select();
+          } else {
+            editor.setSelectionRange(value.length, value.length);
+          }
+          editor.style.borderColor = focus;
+        };
+
+        window.__errorsMoveEditor = (x, y, width, height) => {
+          if (state.id === null) return;
+          place(x, y, width, height);
+        };
+
+        window.__errorsCloseEditor = () => {
+          state.id = null;
+          state.value = "";
+          state.done = false;
+          state.submit = false;
+          state.cancel = false;
+          hide();
+        };
+
+        window.__errorsAcknowledgeEditor = () => {
+          state.id = null;
+          state.value = "";
+          state.done = false;
+          state.submit = false;
+          state.cancel = false;
+        };
       }
 
       // eframe parks a hidden <input> next to the canvas and moves it under
@@ -292,6 +457,7 @@
         // focused, that would dismiss the keyboard; only let the canvas take
         // focus once eframe has actually asked the text agent to blur.
         canvas.focus = function (options) {
+          if (document.activeElement?.hasAttribute("data-errors-editor")) return;
           if (document.activeElement === agent && !blurRequested) return;
           realFocus.call(this, options);
         };
@@ -451,8 +617,9 @@
         } else {
           await init();
         }
-        const app = new WebHandle();
         const canvas = document.getElementById("app");
+        setupMobileEditor(canvas, () => wasm.editor_changed?.());
+        const app = new wasm.WebHandle();
         await app.start(canvas);
         tameTextInput(canvas);
         document.getElementById("loading").classList.add("hidden");
