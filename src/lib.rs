@@ -9,4 +9,4 @@ pub mod propagation;
 pub mod typstview;
 
 #[cfg(target_arch = "wasm32")]
-mod web;
+pub(crate) mod web;

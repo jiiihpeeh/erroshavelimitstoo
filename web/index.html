@@ -244,6 +244,89 @@
         await init({ module_or_path: response });
       }
 
+      // eframe parks a hidden <input> next to the canvas and moves it under
+      // the caret to drive the on-screen keyboard.  Its stock web backend
+      // focuses the canvas on every pointer up, which blurs that input and
+      // makes the keyboard close and reopen while editing.  It also blurs and
+      // refocuses the input on touch end.  Keep focus on the input instead.
+      function tameTextInput(canvas) {
+        let agent = canvas.nextElementSibling;
+        if (!(agent instanceof HTMLInputElement)) {
+          agent = document.querySelector("input");
+        }
+        if (!(agent instanceof HTMLInputElement)) return;
+
+        agent.dataset.eguiTextAgent = "";
+        agent.setAttribute("autocapitalize", "off");
+        agent.setAttribute("autocomplete", "off");
+        agent.setAttribute("autocorrect", "off");
+        agent.setAttribute("spellcheck", "false");
+        // Keep the hidden element invisible and out of the touch hit-testing.
+        agent.style.setProperty("opacity", "0");
+        agent.style.setProperty("pointer-events", "none");
+
+        const realFocus = HTMLElement.prototype.focus;
+        const realBlur = HTMLElement.prototype.blur;
+        let blurRequested = false;
+
+        // The virtual keyboard shrinks the visual viewport.  Track that so the
+        // iOS blur/focus workaround below still runs when the user has hidden
+        // the keyboard but the input kept focus.
+        let keyboardVisible = false;
+        const viewport = window.visualViewport;
+        const updateKeyboardVisibility = () => {
+          const hiddenByKeyboard = Math.max(120, window.innerHeight * 0.15);
+          keyboardVisible = Boolean(
+            viewport && viewport.height < window.innerHeight - hiddenByKeyboard,
+          );
+        };
+        viewport?.addEventListener("resize", updateKeyboardVisibility);
+        updateKeyboardVisibility();
+
+        // eframe calls this on every pointer up.  While the text agent is
+        // focused, that would dismiss the keyboard; only let the canvas take
+        // focus once eframe has actually asked the text agent to blur.
+        canvas.focus = function (options) {
+          if (document.activeElement === agent && !blurRequested) return;
+          realFocus.call(this, options);
+        };
+
+        // Defer the blur by one microtask.  eframe pairs it with an immediate
+        // focus (the iOS keyboard workaround), so the focus cancels the blur
+        // and the keyboard stays open.  A real blur still happens when no
+        // focus follows.
+        agent.blur = function () {
+          if (document.activeElement !== agent) return;
+          if (!keyboardVisible) {
+            // No keyboard to protect: let eframe's paired blur+focus reopen
+            // it (for example after the user swiped the keyboard away).
+            realBlur.call(agent);
+            return;
+          }
+          blurRequested = true;
+          queueMicrotask(() => {
+            if (!blurRequested) return;
+            blurRequested = false;
+            realBlur.call(agent);
+          });
+        };
+
+        agent.focus = function (options) {
+          blurRequested = false;
+          realFocus.call(this, options);
+        };
+
+        // iOS only reads inputmode when the keyboard opens.  Called by the Rust
+        // side when the focused field switches between text and decimal, so a
+        // direct tap from the equation field to a value field changes layouts.
+        window.__errorsRefreshTextInput = () => {
+          if (document.activeElement !== agent) return;
+          blurRequested = false;
+          realBlur.call(agent);
+          realFocus.call(agent, { preventScroll: true });
+        };
+      }
+
       async function main() {
         const cdn = navigator.onLine === false ? null : await cdnWasm();
         if (cdn) {
@@ -261,7 +344,9 @@
           await init();
         }
         const app = new WebHandle();
-        await app.start(document.getElementById("app"));
+        const canvas = document.getElementById("app");
+        await app.start(canvas);
+        tameTextInput(canvas);
         document.getElementById("loading").classList.add("hidden");
         window.errorsApp = app;
       }

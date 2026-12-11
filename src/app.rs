@@ -968,6 +968,7 @@ impl ErrorApp {
             p.accent,
             Some(hint),
         );
+        sync_keyboard_mode(&response, false);
         let input_snapshot = self.input.clone();
         let mut parse = false;
         let mut clear = cleared;
@@ -1663,6 +1664,7 @@ impl ErrorApp {
                                         .vertical_align(Align::Center)
                                         .text_color(if value_valid { p.text } else { p.error }),
                                 );
+                                sync_keyboard_mode(&response, true);
                                 styled_context_menu(&response, &p, |ui| {
                                     if ui.button("Copy value").clicked() {
                                         ui.ctx().copy_text(row.value.clone());
@@ -1692,6 +1694,7 @@ impl ErrorApp {
                                         .vertical_align(Align::Center)
                                         .text_color(if error_valid { p.text } else { p.error }),
                                 );
+                                sync_keyboard_mode(&response, true);
                                 styled_context_menu(&response, &p, |ui| {
                                     if ui.button("Copy uncertainty").clicked() {
                                         ui.ctx().copy_text(row.error.clone());
@@ -1796,6 +1799,7 @@ impl ErrorApp {
                                     .vertical_align(Align::Center)
                                     .text_color(if value_valid { p.text } else { p.error }),
                             );
+                            sync_keyboard_mode(&value_response, true);
                             styled_context_menu(&value_response, &p, |ui| {
                                 if ui.button("Copy value").clicked() {
                                     ui.ctx().copy_text(row.value.clone());
@@ -1830,6 +1834,7 @@ impl ErrorApp {
                                     .vertical_align(Align::Center)
                                     .text_color(if error_valid { p.text } else { p.error }),
                             );
+                            sync_keyboard_mode(&error_response, true);
                             styled_context_menu(&error_response, &p, |ui| {
                                 if ui.button("Copy uncertainty").clicked() {
                                     ui.ctx().copy_text(row.error.clone());
@@ -2497,6 +2502,22 @@ fn style_popup(ui: &mut egui::Ui, p: &Palette) {
 fn fixed_label(ui: &mut egui::Ui, text: &str, width: f32, color: Color32) {
     let response = ui.label(RichText::new(text).small().color(color));
     ui.add_space((width - response.rect.width()).max(4.0));
+}
+
+/// Keep the browser's on-screen keyboard in sync with the focused text field.
+/// Numeric fields (values and uncertainties) get the decimal keypad; the
+/// equation field keeps the full keyboard.
+fn sync_keyboard_mode(response: &Response, numeric: bool) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if response.has_focus() {
+            crate::web::set_keyboard_numeric(numeric);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (response, numeric);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
