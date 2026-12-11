@@ -81,7 +81,9 @@ fn configure_text_agent(canvas: &web_sys::HtmlCanvasElement) {
 ///
 /// `numeric` selects the decimal keypad (digits plus a separator), which is
 /// what the value and uncertainty fields need.  The equation field keeps the
-/// normal keyboard.
+/// normal keyboard.  The attribute must be set before eframe focuses its hidden
+/// input; blurring and refocusing it to apply a change can leave mobile
+/// keyboards closed.
 pub(crate) fn set_keyboard_numeric(numeric: bool) {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
@@ -91,35 +93,13 @@ pub(crate) fn set_keyboard_numeric(numeric: bool) {
     };
     let mode = if numeric { "decimal" } else { "text" };
     let hint = if numeric { "done" } else { "enter" };
-    if set_input_mode(&input, mode, hint) {
-        // iOS ignores inputmode changes while the keyboard is open, so make it
-        // re-read the attribute.  This only runs when the field type changes.
-        refresh_text_input_keyboard();
-    }
+    set_input_mode(&input, mode, hint);
 }
 
-fn set_input_mode(input: &web_sys::Element, mode: &str, hint: &str) -> bool {
+fn set_input_mode(input: &web_sys::Element, mode: &str, hint: &str) {
     if input.get_attribute("inputmode").as_deref() == Some(mode) {
-        return false;
+        return;
     }
     let _ = input.set_attribute("inputmode", mode);
     let _ = input.set_attribute("enterkeyhint", hint);
-    true
-}
-
-/// Ask the loader in `web/index.html` to blur and refocus eframe's text agent
-/// so a changed `inputmode` is picked up by the on-screen keyboard.
-fn refresh_text_input_keyboard() {
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let Ok(refresh) = js_sys::Reflect::get(
-        &window,
-        &wasm_bindgen::JsValue::from_str("__errorsRefreshTextInput"),
-    ) else {
-        return;
-    };
-    if let Some(refresh) = refresh.dyn_into::<js_sys::Function>().ok() {
-        let _ = refresh.call0(&wasm_bindgen::JsValue::NULL);
-    }
 }

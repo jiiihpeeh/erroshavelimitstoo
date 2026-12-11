@@ -119,16 +119,6 @@
         touch-action: none;
       }
 
-      /* eframe moves its hidden IME input under the caret.  On touch devices
-         that makes the browser chase a moving focused element and can flap the
-         virtual keyboard, so keep it parked in the quiet top-left corner. */
-      @media (pointer: coarse) {
-        input[data-egui-text-agent] {
-          top: 0 !important;
-          left: 0 !important;
-        }
-      }
-
       #loading {
         position: fixed;
         inset: 0;
@@ -443,15 +433,6 @@
           );
         }
 
-        // iOS only reads inputmode when the keyboard opens.  Called by the Rust
-        // side when the focused field switches between text and decimal, so a
-        // direct tap from the equation field to a value field changes layouts.
-        window.__errorsRefreshTextInput = () => {
-          if (document.activeElement !== agent) return;
-          blurRequested = false;
-          realBlur.call(agent);
-          realFocus.call(agent, { preventScroll: true });
-        };
       }
 
       async function main() {
