@@ -135,6 +135,93 @@
         pointer-events: none;
       }
 
+      .install-banner {
+        position: fixed;
+        left: 50%;
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        z-index: 1000;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        max-width: min(560px, calc(100vw - 32px));
+        padding: 12px 14px;
+        border: 1px solid #3f4a5a;
+        border-radius: 12px;
+        background: #1f2937;
+        color: #f9fafb;
+        box-shadow: 0 12px 34px rgb(0 0 0 / 35%);
+        font: 14px/1.4 system-ui, sans-serif;
+        transform: translateX(-50%);
+      }
+
+      .install-banner[hidden] {
+        display: none;
+      }
+
+      .install-banner-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .install-banner-copy strong {
+        font-weight: 600;
+      }
+
+      .install-banner-copy span {
+        color: #cbd5e1;
+        font-size: 12px;
+      }
+
+      .install-banner-actions {
+        display: flex;
+        flex-shrink: 0;
+        gap: 8px;
+      }
+
+      .install-banner button {
+        padding: 8px 12px;
+        border-radius: 7px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      #install-accept {
+        border: 0;
+        background: #3b82f6;
+        color: white;
+      }
+
+      #install-accept:hover {
+        background: #2563eb;
+      }
+
+      #install-dismiss {
+        border: 1px solid #475569;
+        background: transparent;
+        color: #cbd5e1;
+      }
+
+      #install-dismiss:hover {
+        border-color: #64748b;
+        color: #f1f5f9;
+      }
+
+      @media (max-width: 520px) {
+        .install-banner {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 10px;
+          text-align: center;
+        }
+
+        .install-banner-actions {
+          justify-content: center;
+        }
+      }
+
       .visually-hidden {
         position: absolute !important;
         width: 1px;
@@ -199,6 +286,119 @@
         </div>
       </noscript>
     </main>
+
+    <aside
+      id="install-banner"
+      class="install-banner"
+      role="region"
+      aria-labelledby="install-banner-title"
+      aria-live="polite"
+      hidden
+    >
+      <div class="install-banner-copy">
+        <strong id="install-banner-title">Install this calculator</strong>
+        <span>Add it to your home screen and use it offline.</span>
+      </div>
+      <div class="install-banner-actions">
+        <button id="install-accept" type="button">Install</button>
+        <button id="install-dismiss" type="button">Not now</button>
+      </div>
+    </aside>
+
+    <script>
+      (() => {
+        const banner = document.getElementById("install-banner");
+        const accept = document.getElementById("install-accept");
+        const dismiss = document.getElementById("install-dismiss");
+        if (!banner || !accept || !dismiss) return;
+
+        // Never advertise installing the app while it is already running as an
+        // installed PWA; only show the banner in a normal browser tab.
+        const standalone =
+          window.matchMedia("(display-mode: standalone)").matches ||
+          window.matchMedia("(display-mode: fullscreen)").matches ||
+          window.matchMedia("(display-mode: minimal-ui)").matches ||
+          window.navigator.standalone === true;
+        if (standalone) return;
+
+        const DISMISS_KEY = "errors-install-dismissed-at";
+        const DISMISS_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+        const dismissedRecently = () => {
+          try {
+            const dismissedAt = Number(localStorage.getItem(DISMISS_KEY));
+            return (
+              Number.isFinite(dismissedAt) &&
+              Date.now() - dismissedAt < DISMISS_FOR_MS
+            );
+          } catch {
+            return false;
+          }
+        };
+        const rememberDismissal = () => {
+          try {
+            localStorage.setItem(DISMISS_KEY, String(Date.now()));
+          } catch {
+            // Storage can be unavailable in private or restricted contexts.
+          }
+        };
+
+        let deferredPrompt = null;
+        let visible = false;
+        let appReady = false;
+
+        const hide = () => {
+          banner.hidden = true;
+          visible = false;
+        };
+        const show = () => {
+          if (
+            !appReady ||
+            !deferredPrompt ||
+            visible ||
+            dismissedRecently()
+          ) {
+            return;
+          }
+          banner.hidden = false;
+          visible = true;
+        };
+
+        window.addEventListener("beforeinstallprompt", (event) => {
+          // Suppress the browser's own mini-infobar in favour of this banner.
+          event.preventDefault();
+          deferredPrompt = event;
+          show();
+        });
+
+        window.addEventListener("errors-app-ready", () => {
+          appReady = true;
+          show();
+        });
+
+        window.addEventListener("appinstalled", () => {
+          deferredPrompt = null;
+          hide();
+        });
+
+        accept.addEventListener("click", async () => {
+          if (!deferredPrompt) return;
+          const prompt = deferredPrompt;
+          deferredPrompt = null;
+          hide();
+          try {
+            await prompt.prompt();
+            await prompt.userChoice;
+          } catch (error) {
+            console.warn("Could not open the install prompt", error);
+          }
+        });
+
+        dismiss.addEventListener("click", () => {
+          rememberDismissal();
+          hide();
+        });
+      })();
+    </script>
 
     <script type="module">
       import init, * as wasm from "./pkg/erroshavelimitstoo.js";
@@ -623,6 +823,7 @@
         await app.start(canvas);
         tameTextInput(canvas);
         document.getElementById("loading").classList.add("hidden");
+        window.dispatchEvent(new Event("errors-app-ready"));
         window.errorsApp = app;
       }
 
