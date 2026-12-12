@@ -140,10 +140,8 @@
         left: 50%;
         bottom: calc(16px + env(safe-area-inset-bottom, 0px));
         z-index: 1000;
-        display: flex;
-        align-items: center;
-        gap: 18px;
-        max-width: min(560px, calc(100vw - 32px));
+        box-sizing: border-box;
+        width: min(560px, calc(100vw - 32px));
         padding: 12px 14px;
         border: 1px solid #3f4a5a;
         border-radius: 12px;
@@ -155,6 +153,16 @@
       }
 
       .install-banner[hidden] {
+        display: none;
+      }
+
+      .install-banner-content {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+
+      .install-banner-content[hidden] {
         display: none;
       }
 
@@ -177,6 +185,7 @@
       .install-banner-actions {
         display: flex;
         flex-shrink: 0;
+        flex-wrap: wrap;
         gap: 8px;
       }
 
@@ -209,8 +218,40 @@
         color: #f1f5f9;
       }
 
+      #install-never {
+        border: 0;
+        background: transparent;
+        color: #94a3b8;
+        font-weight: 500;
+      }
+
+      #install-never:hover {
+        color: #f1f5f9;
+      }
+
+      #install-never-confirm {
+        border: 0;
+        background: #dc2626;
+        color: white;
+      }
+
+      #install-never-confirm:hover {
+        background: #b91c1c;
+      }
+
+      #install-never-cancel {
+        border: 1px solid #475569;
+        background: transparent;
+        color: #cbd5e1;
+      }
+
+      #install-never-cancel:hover {
+        border-color: #64748b;
+        color: #f1f5f9;
+      }
+
       @media (max-width: 520px) {
-        .install-banner {
+        .install-banner-content {
           flex-direction: column;
           align-items: stretch;
           gap: 10px;
@@ -295,22 +336,53 @@
       aria-live="polite"
       hidden
     >
-      <div class="install-banner-copy">
-        <strong id="install-banner-title">Install this calculator</strong>
-        <span>Add it to your home screen and use it offline.</span>
+      <div id="install-main" class="install-banner-content">
+        <div class="install-banner-copy">
+          <strong id="install-banner-title">Install this calculator</strong>
+          <span>Add it to your home screen and use it offline.</span>
+        </div>
+        <div class="install-banner-actions">
+          <button id="install-accept" type="button">Install</button>
+          <button id="install-dismiss" type="button">Not now</button>
+          <button id="install-never" type="button">Don't ask again</button>
+        </div>
       </div>
-      <div class="install-banner-actions">
-        <button id="install-accept" type="button">Install</button>
-        <button id="install-dismiss" type="button">Not now</button>
+      <div id="install-confirm" class="install-banner-content" hidden>
+        <div class="install-banner-copy">
+          <strong>Stop showing install suggestions?</strong>
+          <span>You can still install it later from your browser menu.</span>
+        </div>
+        <div class="install-banner-actions">
+          <button id="install-never-confirm" type="button">
+            Yes, don't ask again
+          </button>
+          <button id="install-never-cancel" type="button">Cancel</button>
+        </div>
       </div>
     </aside>
 
     <script>
       (() => {
         const banner = document.getElementById("install-banner");
+        const main = document.getElementById("install-main");
+        const confirm = document.getElementById("install-confirm");
         const accept = document.getElementById("install-accept");
         const dismiss = document.getElementById("install-dismiss");
-        if (!banner || !accept || !dismiss) return;
+        const never = document.getElementById("install-never");
+        const neverConfirm = document.getElementById("install-never-confirm");
+        const neverCancel = document.getElementById("install-never-cancel");
+        if (
+          !banner ||
+          !main ||
+          !confirm ||
+          !accept ||
+          !dismiss ||
+          !never ||
+          !neverConfirm ||
+          !neverCancel
+        ) {
+          return;
+        }
 
         // Never advertise installing the app while it is already running as an
         // installed PWA; only show the banner in a normal browser tab.
@@ -322,6 +394,7 @@
         if (standalone) return;
 
         const DISMISS_KEY = "errors-install-dismissed-at";
+        const NEVER_KEY = "errors-install-never";
         const DISMISS_FOR_MS = 7 * 24 * 60 * 60 * 1000;
         const dismissedRecently = () => {
           try {
@@ -341,6 +414,20 @@
             // Storage can be unavailable in private or restricted contexts.
           }
         };
+        const neverAskAgain = () => {
+          try {
+            return localStorage.getItem(NEVER_KEY) === "1";
+          } catch {
+            return false;
+          }
+        };
+        const rememberNever = () => {
+          try {
+            localStorage.setItem(NEVER_KEY, "1");
+          } catch {
+            // Storage can be unavailable in private or restricted contexts.
+          }
+        };
 
         let deferredPrompt = null;
         let visible = false;
@@ -349,12 +436,15 @@
         const hide = () => {
           banner.hidden = true;
           visible = false;
+          main.hidden = false;
+          confirm.hidden = true;
         };
         const show = () => {
           if (
             !appReady ||
             !deferredPrompt ||
             visible ||
+            neverAskAgain() ||
             dismissedRecently()
           ) {
             return;
@@ -396,6 +486,23 @@
         dismiss.addEventListener("click", () => {
           rememberDismissal();
           hide();
+        });
+
+        never.addEventListener("click", () => {
+          main.hidden = true;
+          confirm.hidden = false;
+          neverConfirm.focus();
+        });
+
+        neverConfirm.addEventListener("click", () => {
+          rememberNever();
+          hide();
+        });
+
+        neverCancel.addEventListener("click", () => {
+          confirm.hidden = true;
+          main.hidden = false;
+          never.focus();
         });
       })();
     </script>
